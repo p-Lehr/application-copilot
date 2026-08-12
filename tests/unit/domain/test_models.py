@@ -150,6 +150,19 @@ def test_negative_experience_years_are_rejected() -> None:
         )
 
 
+def test_unspecified_skill_experience_years_are_allowed() -> None:
+    skill = Skill(
+        skill_id="skill-1",
+        name="Python",
+        normalized_name="python",
+        category="PROGRAMMING_LANGUAGE",
+        proficiency="NOT_SPECIFIED",
+        years_of_experience=None,
+    )
+
+    assert skill.years_of_experience is None
+
+
 def test_invalid_enum_input_is_rejected() -> None:
     with pytest.raises(ValidationError):
         JobRequirement.model_validate(

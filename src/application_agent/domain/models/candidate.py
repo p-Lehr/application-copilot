@@ -5,7 +5,7 @@ from datetime import date
 from pydantic import BaseModel, Field
 
 from application_agent.domain.enums import VerificationStatus
-from application_agent.domain.models.types import NonEmptyStr, Ratio, YearsExperience
+from application_agent.domain.models.types import NonEmptyStr, Ratio
 
 
 class RolePreferences(BaseModel):
@@ -27,7 +27,7 @@ class Skill(BaseModel):
     normalized_name: NonEmptyStr
     category: NonEmptyStr
     proficiency: NonEmptyStr
-    years_of_experience: YearsExperience = 0.0
+    years_of_experience: float | None = Field(default=None, ge=0)
     last_used: date | None = None
     evidence_ids: list[NonEmptyStr] = Field(default_factory=list)
 

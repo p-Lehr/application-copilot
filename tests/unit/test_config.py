@@ -1,0 +1,49 @@
+from pathlib import Path
+
+import pytest
+from pydantic import ValidationError
+
+from application_agent.config import Settings
+
+
+def test_settings_use_default_values(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.chdir(tmp_path)
+
+    settings = Settings()
+
+    assert settings.llm_provider == "ollama"
+    assert settings.ollama_base_url == "http://localhost:11434"
+    assert settings.ollama_model == "qwen3.5:4b"
+    assert settings.ollama_connect_timeout == 5.0
+    assert settings.ollama_read_timeout == 180.0
+    assert settings.ollama_max_retries == 2
+
+
+def test_settings_can_be_overridden_by_environment(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.chdir(tmp_path)
+
+    monkeypatch.setenv("OLLAMA_MODEL", "qwen3.5:9b")
+    monkeypatch.setenv("OLLAMA_READ_TIMEOUT", "240")
+
+    settings = Settings()
+
+    assert settings.ollama_model == "qwen3.5:9b"
+    assert settings.ollama_read_timeout == 240.0
+
+
+def test_invalid_timeout_is_rejected(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.chdir(tmp_path)
+
+    monkeypatch.setenv("OLLAMA_READ_TIMEOUT", "-10")
+
+    with pytest.raises(ValidationError):
+        Settings()

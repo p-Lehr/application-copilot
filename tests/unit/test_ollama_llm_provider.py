@@ -1,0 +1,179 @@
+from typing import Any
+
+import pytest
+import requests
+from pydantic import BaseModel
+
+from application_agent.adapters.llm.ollama_provider import OllamaLLMProvider
+from application_agent.config import Settings
+from application_agent.errors import (
+    InvalidStructuredOutputError,
+    ModelTimeoutError,
+    ModelUnavailableError,
+)
+
+
+class ExampleOutput(BaseModel):
+    name: str
+    score: int
+
+
+class FakeResponse:
+    def __init__(self, data: object | None = None) -> None:
+        self._data = data or {"message": {"content": '{"name":"Docker","score":4}'}}
+
+    def raise_for_status(self) -> None:
+        pass
+
+    def json(self) -> object:
+        return self._data
+
+
+def test_ollama_provider_returns_structured_output(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured_url = ""
+    captured_json: object = None
+    captured_timeout: tuple[float, float] | None = None
+
+    def fake_post(
+        url: str,
+        *,
+        json: Any,
+        timeout: tuple[float, float],
+    ) -> FakeResponse:
+        nonlocal captured_url
+        nonlocal captured_json
+        nonlocal captured_timeout
+
+        captured_url = url
+        captured_json = json
+        captured_timeout = timeout
+
+        return FakeResponse()
+
+    monkeypatch.setattr(
+        requests,
+        "post",
+        fake_post,
+    )
+
+    settings = Settings(
+        ollama_base_url="http://test-ollama:11434",
+        ollama_model="test-model",
+        ollama_connect_timeout=1.0,
+        ollama_read_timeout=2.0,
+        ollama_max_retries=0,
+    )
+
+    provider = OllamaLLMProvider(settings)
+
+    result = provider.generate_structured(
+        system_prompt="System prompt",
+        user_prompt="User prompt",
+        output_schema=ExampleOutput,
+    )
+
+    assert isinstance(result, ExampleOutput)
+    assert result.name == "Docker"
+    assert result.score == 4
+
+    assert captured_url == "http://test-ollama:11434/api/chat"
+    assert captured_timeout == (1.0, 2.0)
+
+    assert isinstance(captured_json, dict)
+    assert captured_json["model"] == "test-model"
+    assert captured_json["stream"] is False
+
+
+@pytest.mark.parametrize(
+    ("source_error", "expected_error"),
+    [
+        (requests.exceptions.ConnectionError("offline"), ModelUnavailableError),
+        (requests.exceptions.Timeout("slow"), ModelTimeoutError),
+    ],
+)
+def test_transport_error_is_mapped_with_exception_chaining(
+    monkeypatch: pytest.MonkeyPatch,
+    source_error: requests.exceptions.RequestException,
+    expected_error: type[Exception],
+) -> None:
+    def fake_post(*args: object, **kwargs: object) -> FakeResponse:
+        raise source_error
+
+    monkeypatch.setattr(requests, "post", fake_post)
+    provider = OllamaLLMProvider(Settings(ollama_max_retries=0))
+
+    with pytest.raises(expected_error) as error_info:
+        provider.generate_structured(
+            system_prompt="secret system prompt",
+            user_prompt="private profile data",
+            output_schema=ExampleOutput,
+        )
+
+    assert error_info.value.__cause__ is source_error
+
+
+def test_retry_succeeds_after_connection_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    call_count = 0
+
+    def fake_post(*args: object, **kwargs: object) -> FakeResponse:
+        nonlocal call_count
+        call_count += 1
+        if call_count == 1:
+            raise requests.exceptions.ConnectionError("offline")
+        return FakeResponse()
+
+    monkeypatch.setattr(requests, "post", fake_post)
+    provider = OllamaLLMProvider(Settings(ollama_max_retries=1))
+
+    result = provider.generate_structured(
+        system_prompt="system", user_prompt="user", output_schema=ExampleOutput
+    )
+
+    assert result.name == "Docker"
+    assert call_count == 2
+
+
+def test_exhausted_retries_raise_last_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    errors = [
+        requests.exceptions.ConnectionError("first"),
+        requests.exceptions.ConnectionError("last"),
+    ]
+
+    def fake_post(*args: object, **kwargs: object) -> FakeResponse:
+        raise errors.pop(0)
+
+    monkeypatch.setattr(requests, "post", fake_post)
+    provider = OllamaLLMProvider(Settings(ollama_max_retries=1))
+
+    with pytest.raises(ModelUnavailableError) as error_info:
+        provider.generate_structured(
+            system_prompt="system", user_prompt="user", output_schema=ExampleOutput
+        )
+
+    assert isinstance(error_info.value.__cause__, requests.exceptions.ConnectionError)
+    assert str(error_info.value.__cause__) == "last"
+    assert errors == []
+
+
+def test_invalid_structured_output_is_retried_then_mapped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    call_count = 0
+
+    def fake_post(*args: object, **kwargs: object) -> FakeResponse:
+        nonlocal call_count
+        call_count += 1
+        return FakeResponse({"message": {"content": '{"name":"Docker"}'}})
+
+    monkeypatch.setattr(requests, "post", fake_post)
+    provider = OllamaLLMProvider(Settings(ollama_max_retries=1))
+
+    with pytest.raises(InvalidStructuredOutputError) as error_info:
+        provider.generate_structured(
+            system_prompt="system", user_prompt="user", output_schema=ExampleOutput
+        )
+
+    assert isinstance(error_info.value.__cause__, Exception)
+    assert call_count == 2

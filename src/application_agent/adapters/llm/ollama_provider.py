@@ -34,6 +34,7 @@ class OllamaLLMProvider:
                 {"role": "user", "content": user_prompt},
             ],
             "stream": False,
+            "think": False,
             "format": output_schema.model_json_schema(),
         }
         url = f"{self._settings.ollama_base_url.rstrip('/')}/api/chat"

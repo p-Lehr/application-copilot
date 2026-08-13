@@ -1,0 +1,84 @@
+﻿Jobtitel: Data Engineer I Data Analyst
+Unternehmen: Nicht angegeben
+Anzahl Anforderungen: 6
+
+[req_001]
+source_segment_id: seg_016
+description: Erfolgreich abgeschlossenes Studium der Informationstechnik, (Wirtschafts-) Informatik, Elektrotechnik oder ähnliche Fachrichtung mit spezifischer Weiterbildung im Bereich Data Science & AI.
+normalized_name: Abschluss in IT-Bereich mit Datenwissenschaft und KI Weiterbildugng
+category: EDUCATION
+obligation: MUST
+importance: 1.0
+source_text: Erfolgreich abgeschlossenes Studium der Informationstechnik, (Wirtschafts-) Informatik, Elektrotechnik oder ähnliche Fachrichtung mit spezifischer Weiterbildung im Bereich Data Science & AI
+required_years: -
+mentioned_technologies: -
+constraints: Weiterbildung Data Science & AI
+ambiguity_notes: -
+
+[req_002]
+source_segment_id: seg_017
+description: Gute Kenntnisse im Bereich objektorientierter Programmierung (z.B. Python, API-Abfragen) sowie in der Visualisierung komplexer Daten z.B. für spezifische Use Cases und Self-Service Dashboards u.a. mit PowerBI.
+normalized_name: Kenntnisse objektorientierte Programmierung Python API Visualisierung Data Science Tools
+category: TECHNOLOGY
+obligation: MUST
+importance: 1.0
+source_text: Gute Kenntnisse im Bereich objektorientierter Programmierung (z.B. Python, API-Abfragen) sowie in der Visualisierung komplexer Daten z.B. für spezifische Use Cases und Self-Service Dashboards u.a. mit PowerBI
+required_years: -
+mentioned_technologies: Python
+constraints: -
+ambiguity_notes: -
+
+[req_003]
+source_segment_id: seg_018
+description: Praktische Erfahrung im Umgang mit Datenbanken (SQL, SnowFlake, MS SQL).
+normalized_name: Erfahrung mit SQL und relationalen Datenbanken
+category: TECHNOLOGY
+obligation: MUST
+importance: 1.0
+source_text: Praktische Erfahrung im Umgang mit Datenbanken (SQL, SnowFlake, MS SQL)
+required_years: -
+mentioned_technologies: SQL
+constraints: -
+ambiguity_notes: -
+
+[req_004]
+source_segment_id: seg_021
+description: Fließende Deutsch (C2) und Englischkenntnisse (B1/B2).
+normalized_name: Sprachniveau Deutsch C2, Englisch B1 oder B2
+category: LANGUAGE
+obligation: MUST
+importance: 1.0
+source_text: Fließendende Deutsch (C2) - und Englischkenntnisse (B1/B2)
+required_years: -
+mentioned_technologies: -
+constraints: Deutsch: C2
+ambiguity_notes: -
+
+[req_005]
+source_segment_id: seg_019
+description: Berufserfahrung oder Praktika im Umfeld von Produktion und Qualität.
+normalized_name: Erfahrung oder Praxis in Produktionsumgebung mit Qualitätsfokus
+category: EXPERIENCE
+obligation: MUST
+importance: 1.0
+source_text: Berufserfahrung oder Praktika im Umfeld von Produktion und Qualität
+required_years: -
+mentioned_technologies: -
+constraints: Bereich Produktion
+ambiguity_notes: -
+
+[req_006]
+source_segment_id: seg_020
+description: Starkes Interesse am Thema künstliche Intelligenz.
+normalized_name: Interesse an Künstlicher Intelligenz
+category: SOFT_SKILL
+obligation: STRONG_PREFERENCE
+importance: 0.75
+source_text: Starkes Interesse am Thema künstliche Intelligenz
+required_years: -
+mentioned_technologies: Künstliche Intelligenz
+constraints: -
+ambiguity_notes: -
+
+Globale Unklarheiten: -
+Prompt-Version: requirement-extraction-v4

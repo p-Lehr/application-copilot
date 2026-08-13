@@ -1,0 +1,266 @@
+﻿Jobtitel: Lead Architect for AI and ML Systems
+Unternehmen: Nicht angegeben
+Anzahl Anforderungen: 20
+
+[req_001]
+source_segment_id: seg_004
+description: Führen des architektonischen Vision und strategischen Richtungs für KI- und Machine-Learning-Systeme über ein verteiltes Team in Indien und Europa.
+normalized_name: LEAD_AI_ARCHITECTURE_GLOBAL_TEAMS
+category: RESPONSIBILITY
+obligation: MUST
+importance: 1.0
+source_text: Lead the architectural vision and strategic direction for AI and machine learning systems across a distributed team in India and Europe.
+required_years: -
+mentioned_technologies: -
+constraints: -
+ambiguity_notes: -
+
+[req_002]
+source_segment_id: seg_005
+description: Entwicklung und Architektur von einheitlichen, skalierbaren und sicheren KI-Systemen mit Unterstützung internationaler Datenhoheit und regionaler Datenschutzvorschriften.
+normalized_name: DESIGN_SECURE_AI_SYSTEMS_COMPLIANCE
+category: RESPONSIBILITY
+obligation: MUST
+importance: 1.0
+source_text: Architect unified, scalable and secure AI systems that supports international data sovereignty and regional privacy regulations.
+required_years: -
+mentioned_technologies: -
+constraints: -
+ambiguity_notes: -
+
+[req_003]
+source_segment_id: seg_006
+description: Einflussnahme auf die Produktrichtung von 4flow durch klare und überzeugende Präsentationen für Management und Stakeholder.
+normalized_name: INFLUENCE_PRODUCT_STAKEHOLDERS_PRESOLUTIONS
+category: RESPONSIBILITY
+obligation: MUST
+importance: 1.0
+source_text: Influence 4flows product direction through clear, compelling presentations to management and stakeholders.
+required_years: -
+mentioned_technologies: -
+constraints: -
+ambiguity_notes: -
+
+[req_004]
+source_segment_id: seg_007
+description: Auswahl und Evaluation von Tools, Frameworks und Plattformen für KI-Entwicklung, Bereitstellung und LLMOps.
+normalized_name: SELECT_AI_TOOLS_FRAMEWORKS_LLMOPS
+category: RESPONSIBILITY
+obligation: MUST
+importance: 1.0
+source_text: Evaluate and select tools, frameworks and platforms for AI development, deployment and LLMOps.
+required_years: -
+mentioned_technologies: -
+constraints: -
+ambiguity_notes: -
+
+[req_005]
+source_segment_id: seg_008
+description: Technische Führung und Mentorship für KI- und Entwicklungsteams.
+normalized_name: PROVIDE_TECHNICAL_LEADERSHIP_MENTORSHIP_AI_ENGINEERING
+category: RESPONSIBILITY
+obligation: MUST
+importance: 1.0
+source_text: Provide technical leadership and mentorship to AI and engineering teams.
+required_years: -
+mentioned_technologies: -
+constraints: -
+ambiguity_notes: -
+
+[req_006]
+source_segment_id: seg_009
+description: Förderung des Wissensausgens, Beitrag von Best Practices und Förderung der kontinuierlichen Lernen über Teams.
+normalized_name: DRIVE_KNOWLEDGE_SHARE_BEST_PRACTICES_LEARNING_TEAMS
+category: RESPONSIBILITY
+obligation: MUST
+importance: 1.0
+source_text: Drive knowledge sharing, contribute best practices and foster continuous learning across teams.
+required_years: -
+mentioned_technologies: -
+constraints: -
+ambiguity_notes: -
+
+[req_007]
+source_segment_id: seg_010
+description: Kontinuierliche Erforschung aufkommender KI-Technologien und Trends zur Förderung von Innovation.
+normalized_name: EXPLORE_EMERGING_AI_TECHNOLOGIES_INNOVATION
+category: RESPONSIBILITY
+obligation: MUST
+importance: 1.0
+source_text: Continuously explore emerging AI technologies and trends to drive innovation.
+required_years: -
+mentioned_technologies: -
+constraints: -
+ambiguity_notes: -
+
+[req_008]
+source_segment_id: seg_013
+description: Rund 8 Jahre Erfahrung im Systemdesign und in der Architektur, einschliesslich mindestens 4 Jahren spezifisch auf KI/Machine-Learning-Architektur fokussiert.
+normalized_name: EXPERIENCE_SYSTEM_DESIGN_ARCHITECTURE_AI_ML
+category: EXPERIENCE
+obligation: MUST
+importance: 1.0
+source_text: Around 8 years of experience in system design and architecture, including at least 4 years focused specifically on AI/ML architecture
+required_years: 8.0
+mentioned_technologies: AI/ML
+constraints: -
+ambiguity_notes: -
+
+[req_009]
+source_segment_id: seg_014
+description: Nachgewiesene Expertise im Aufbau und Skalieren von agenter KI-Frameworks (z.B. LangGraph, AutoGen, CrewAI).
+normalized_name: EXPERTISE_BUILD_SCALE_AGENTIC_AI_FRAMEWORKS
+category: EXPERIENCE
+obligation: MUST
+importance: 1.0
+source_text: Proven expertise in building and scaling agentic AI frameworks (e.g., LangGraph, AutoGen, CrewAI)
+required_years: -
+mentioned_technologies: LangGraph, AutoGen, CrewAI
+constraints: -
+ambiguity_notes: -
+
+[req_010]
+source_segment_id: seg_015
+description: Tiefe Verständnis für Machine Learning, Deep Learning und LLMOps-Praxis.
+normalized_name: KNOWLEDGE_ML_DEEP_LEARNING_LLMOPS
+category: DOMAIN_KNOWLEDGE
+obligation: MUST
+importance: 1.0
+source_text: A deep understanding of machine learning, deep learning and LLMOps practices
+required_years: -
+mentioned_technologies: -
+constraints: -
+ambiguity_notes: -
+
+[req_011]
+source_segment_id: seg_016
+description: Erfahrung mit Cloud-Plattformen (AWS, Azure, GCP) und Containerisierung (Docker, Kubernetes).
+normalized_name: EXPERIENCE_CLOUD_PLATFORMS_CONTAINERIZATION
+category: EXPERIENCE
+obligation: MUST
+importance: 1.0
+source_text: Experience with cloud platforms (AWS, Azure, GCP) and containerization (Docker, Kubernetes)
+required_years: -
+mentioned_technologies: AWS, Azure, GCP, Docker, Kubernetes
+constraints: -
+ambiguity_notes: -
+
+[req_012]
+source_segment_id: seg_017
+description: Kenntnis von Python und vertraut mit ML-Frameworks wie TensorFlow, PyTorch und Hugging Face.
+normalized_name: PROFICIENCY_PYTHON_ML_FRAMEWORKS_TENSORFLOW_PYTORCH_HUGGING_FACE
+category: TECHNOLOGY
+obligation: MUST
+importance: 1.0
+source_text: Proficiency in Python and familiar with ML frameworks such as TensorFlow, PyTorch and Hugging Face
+required_years: -
+mentioned_technologies: -
+constraints: -
+ambiguity_notes: -
+
+[req_013]
+source_segment_id: seg_018
+description: Erfahrung im Mentoring querkonfaktionaler Teams und technischer Projekte von Konzept bis Produktionsbereitstellung.
+normalized_name: EXPERIENCE_MENTORING_CROSS_FUNCTIONAL_TEAMS_PROJECTS_PRODUCTION_DEPLOYMENT
+category: EXPERIENCE
+obligation: MUST
+importance: 1.0
+source_text: Experience in mentoring cross-functional teams and leading technical projects from concept to production deployment
+required_years: -
+mentioned_technologies: -
+constraints: -
+ambiguity_notes: -
+
+[req_014]
+source_segment_id: seg_019
+description: Fähigkeit, zwischen KI-Hype und hochwirksame geschäftliche Use-Cases zu unterscheiden.
+normalized_name: DISTINGUISH_AI_HYPE_HIGH_IMPACT_BUSINESS_USE_CASES
+category: RESPONSIBILITY
+obligation: MUST
+importance: 1.0
+source_text: Ability to distinguish between AI hype and high-impact business use cases
+required_years: -
+mentioned_technologies: -
+constraints: -
+ambiguity_notes: -
+
+[req_015]
+source_segment_id: seg_020
+description: Komfort mit dem „fail fast“ Charakter von KI-Forschung während der Beibehaltung eines klaren Weges zur Produktion.
+normalized_name: COMFORT_FAIL_FAST_AI_RESEARCH_PRODUCTION_PATHWAY
+category: SOFT_SKILL
+obligation: PREFERENCE
+importance: 0.5
+source_text: Comfortable with the “fail fast” nature of AI research while maintaining a clear path to production
+required_years: -
+mentioned_technologies: -
+constraints: -
+ambiguity_notes: -
+
+[req_016]
+source_segment_id: seg_022
+description: Firma mit deutschen Wurzeln.
+normalized_name: GERMAN_ROOTS_COMPANY_VISION_SECURITY
+category: LOCATION
+obligation: INFORMATIONAL
+importance: 0.25
+source_text: A clearly defined vision and job security at a company with German roots.
+required_years: -
+mentioned_technologies: -
+constraints: -
+ambiguity_notes: -
+
+[req_017]
+source_segment_id: seg_023
+description: Exciting internationales Arbeitsumfeld sowie schnelle Karriereentwicklungsopportunitäten.
+normalized_name: INTERNATIONAL_WORK_ENVIRONMENT_CAREER_DEVELOPMENT_OPPORTUNITIES
+category: EMPLOYMENT_CONDITION
+obligation: INFORMATIONAL
+importance: 0.25
+source_text: Exciting international work environment as well as rapid career development opportunities.
+required_years: -
+mentioned_technologies: -
+constraints: -
+ambiguity_notes: -
+
+[req_018]
+source_segment_id: seg_024
+description: Ausgezeichnete Opportunitäten für individuelle Entwicklung (individuelles Training-Budget und interne Trainings).
+normalized_name: INDIVIDUAL_DEVELOPMENT_TRAINING_BUDGET_INTERNAL TRAININGS
+category: EMPLOYMENT_CONDITION
+obligation: PREFERENCE
+importance: 0.5
+source_text: Outstanding opportunities for your individual development (individual training budget and internal trainings).
+required_years: -
+mentioned_technologies: -
+constraints: -
+ambiguity_notes: -
+
+[req_019]
+source_segment_id: seg_025
+description: Vertragliche Stelle, kompetitiver Basisgehalt, ein attraktives Bonus-System und ein grossartiges Benefits-Paket.
+normalized_name: PERMANENT_POSITION_COMPETITIVE_BASE_SALARY_BONUS_SYSTEM_BENEFITS_PACKAGE
+category: EMPLOYMENT_CONDITION
+obligation: INFORMATIONAL
+importance: 0.25
+source_text: Permanent position, competitive base salary, an attractive bonus system, and a great benefits package.
+required_years: -
+mentioned_technologies: -
+constraints: -
+ambiguity_notes: -
+
+[req_020]
+source_segment_id: seg_026
+description: Flexibilität und die Opportunität, remote zu arbeiten.
+normalized_name: REMOTE_WORK_FLEXIBILITY_OPPORTUNITY
+category: EMPLOYMENT_CONDITION
+obligation: PREFERENCE
+importance: 0.5
+source_text: Flexibility and the opportunity to work remotely.
+required_years: -
+mentioned_technologies: -
+constraints: -
+ambiguity_notes: -
+
+Globale Unklarheiten: Ingenieurausbildung (z.B. Master oder Bachelor). Das Dokument erwähnt die Erforderlichkeit von Erfahrung, aber nicht ausdrücklich eine spezifische Art der Ausbildung.
+Prompt-Version: requirement-extraction-v4

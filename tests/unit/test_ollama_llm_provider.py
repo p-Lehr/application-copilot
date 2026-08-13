@@ -84,6 +84,7 @@ def test_ollama_provider_returns_structured_output(
     assert isinstance(captured_json, dict)
     assert captured_json["model"] == "test-model"
     assert captured_json["stream"] is False
+    assert captured_json["think"] is False
 
 
 @pytest.mark.parametrize(

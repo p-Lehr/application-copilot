@@ -12,3 +12,7 @@ class ModelTimeoutError(LLMProviderError):
 
 class InvalidStructuredOutputError(LLMProviderError):
     """Raised when the model response cannot be validated."""
+
+
+class EvidenceMatchingValidationError(ValueError):
+    """Raised when an evidence match violates deterministic domain rules."""

@@ -2,7 +2,11 @@
 
 from pydantic import BaseModel, Field
 
-from application_agent.domain.enums import Recommendation, VerificationStatus
+from application_agent.domain.enums import (
+    ClaimValidationResult,
+    Recommendation,
+    VerificationStatus,
+)
 from application_agent.domain.models.job import JobAdvertisement
 from application_agent.domain.models.types import Confidence, NonEmptyStr, Score
 
@@ -16,6 +20,14 @@ class RequirementMatch(BaseModel):
     transfer_reasoning: NonEmptyStr | None = None
     human_review_required: bool = False
     warnings: list[NonEmptyStr] = Field(default_factory=list)
+
+
+class ClaimValidation(BaseModel):
+    """Deterministic decision about whether a match may support a claim."""
+
+    requirement_id: NonEmptyStr
+    result: ClaimValidationResult
+    reasons: list[NonEmptyStr] = Field(default_factory=list)
 
 
 class FitScore(BaseModel):

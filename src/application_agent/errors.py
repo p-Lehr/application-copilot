@@ -16,3 +16,7 @@ class InvalidStructuredOutputError(LLMProviderError):
 
 class EvidenceMatchingValidationError(ValueError):
     """Raised when an evidence match violates deterministic domain rules."""
+
+
+class FitScoringValidationError(ValueError):
+    """Raised when requirements and matches cannot form a complete score."""

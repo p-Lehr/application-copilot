@@ -30,6 +30,25 @@ class ClaimValidation(BaseModel):
     reasons: list[NonEmptyStr] = Field(default_factory=list)
 
 
+class HardBlocker(BaseModel):
+    """A deterministic confirmed conflict or unresolved critical condition."""
+
+    blocker_type: NonEmptyStr
+    reason: NonEmptyStr
+    requirement_id: NonEmptyStr | None = None
+    source_reference: NonEmptyStr | None = None
+    confirmed: bool
+
+
+class RecommendationDecision(BaseModel):
+    """Deterministic recommendation plus its reconstructable inputs."""
+
+    recommendation: Recommendation
+    total_score: Score
+    must_coverage: Score
+    reasons: list[NonEmptyStr] = Field(default_factory=list)
+
+
 class FitScore(BaseModel):
     total_score: Score
     technical_score: Score
@@ -37,8 +56,8 @@ class FitScore(BaseModel):
     responsibility_score: Score
     preference_score: Score
     constraint_score: Score
-    hard_blockers: list[NonEmptyStr] = Field(default_factory=list)
-    calculation_details: dict[str, float] = Field(default_factory=dict)
+    hard_blockers: list[HardBlocker] = Field(default_factory=list)
+    calculation_details: dict[str, object] = Field(default_factory=dict)
 
 
 class JobFitReport(BaseModel):

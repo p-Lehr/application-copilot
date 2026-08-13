@@ -10,7 +10,9 @@ from application_agent.domain.models.job import JobAdvertisement, JobRequirement
 from application_agent.domain.models.matching import (
     ClaimValidation,
     FitScore,
+    HardBlocker,
     JobFitReport,
+    RecommendationDecision,
     RequirementMatch,
 )
 from application_agent.domain.models.retrieval import EvidenceCandidate
@@ -23,9 +25,11 @@ __all__ = [
     "EvidenceCandidate",
     "ExperienceEvidence",
     "FitScore",
+    "HardBlocker",
     "JobAdvertisement",
     "JobFitReport",
     "JobRequirement",
+    "RecommendationDecision",
     "RequirementMatch",
     "RolePreferences",
     "Skill",

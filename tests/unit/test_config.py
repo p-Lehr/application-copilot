@@ -17,6 +17,7 @@ def test_settings_use_default_values(
     assert settings.llm_provider == "ollama"
     assert settings.ollama_base_url == "http://localhost:11434"
     assert settings.ollama_model == "qwen3.5:4b"
+    assert settings.ollama_temperature == 0.0
     assert settings.ollama_connect_timeout == 5.0
     assert settings.ollama_read_timeout == 180.0
     assert settings.ollama_max_retries == 2
@@ -30,11 +31,13 @@ def test_settings_can_be_overridden_by_environment(
 
     monkeypatch.setenv("OLLAMA_MODEL", "qwen3.5:9b")
     monkeypatch.setenv("OLLAMA_READ_TIMEOUT", "240")
+    monkeypatch.setenv("OLLAMA_TEMPERATURE", "0.25")
 
     settings = Settings()
 
     assert settings.ollama_model == "qwen3.5:9b"
     assert settings.ollama_read_timeout == 240.0
+    assert settings.ollama_temperature == 0.25
 
 
 def test_invalid_timeout_is_rejected(
@@ -44,6 +47,19 @@ def test_invalid_timeout_is_rejected(
     monkeypatch.chdir(tmp_path)
 
     monkeypatch.setenv("OLLAMA_READ_TIMEOUT", "-10")
+
+    with pytest.raises(ValidationError):
+        Settings()
+
+
+@pytest.mark.parametrize("temperature", ["-0.1", "2.1"])
+def test_invalid_temperature_is_rejected(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    temperature: str,
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("OLLAMA_TEMPERATURE", temperature)
 
     with pytest.raises(ValidationError):
         Settings()

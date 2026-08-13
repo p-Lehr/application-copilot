@@ -20,3 +20,15 @@ class EvidenceMatchingValidationError(ValueError):
 
 class FitScoringValidationError(ValueError):
     """Raised when requirements and matches cannot form a complete score."""
+
+
+class AnalysisWorkflowError(RuntimeError):
+    """Base error for controlled failures in the analysis workflow."""
+
+
+class NoRequirementsExtractedError(AnalysisWorkflowError):
+    """Raised when parsing produces no requirements to analyze."""
+
+
+class RejectedClaimError(AnalysisWorkflowError):
+    """Raised when deterministic claim validation rejects a match."""

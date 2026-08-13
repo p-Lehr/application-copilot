@@ -33,3 +33,11 @@ def test_all_evidence_ids_are_unique() -> None:
     evidence_ids = [item.evidence_id for item in profile.evidence_items]
 
     assert len(evidence_ids) == len(set(evidence_ids))
+
+
+def test_profile_contains_no_typical_mojibake_sequences() -> None:
+    profile_text = PROFILE_PATH.read_text(encoding="utf-8")
+
+    assert "Ã" not in profile_text
+    assert "Â" not in profile_text
+    assert "â€“" not in profile_text

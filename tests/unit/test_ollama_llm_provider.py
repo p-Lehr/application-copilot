@@ -2,7 +2,7 @@ from typing import Any
 
 import pytest
 import requests
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from application_agent.adapters.llm.ollama_provider import OllamaLLMProvider
 from application_agent.config import Settings
@@ -61,6 +61,7 @@ def test_ollama_provider_returns_structured_output(
     settings = Settings(
         ollama_base_url="http://test-ollama:11434",
         ollama_model="test-model",
+        ollama_temperature=0.25,
         ollama_connect_timeout=1.0,
         ollama_read_timeout=2.0,
         ollama_max_retries=0,
@@ -85,6 +86,8 @@ def test_ollama_provider_returns_structured_output(
     assert captured_json["model"] == "test-model"
     assert captured_json["stream"] is False
     assert captured_json["think"] is False
+    assert captured_json["options"] == {"temperature": 0.25}
+    assert "seed" not in captured_json["options"]
 
 
 @pytest.mark.parametrize(
@@ -178,3 +181,59 @@ def test_invalid_structured_output_is_retried_then_mapped(
 
     assert isinstance(error_info.value.__cause__, Exception)
     assert call_count == 2
+
+
+def test_validation_error_details_are_preserved_without_prompt_content(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    call_count = 0
+
+    def fake_post(*args: object, **kwargs: object) -> FakeResponse:
+        nonlocal call_count
+        call_count += 1
+        return FakeResponse({"message": {"content": '{"name":"Docker"}'}})
+
+    monkeypatch.setattr(requests, "post", fake_post)
+    provider = OllamaLLMProvider(Settings(ollama_max_retries=1))
+
+    with pytest.raises(InvalidStructuredOutputError) as error_info:
+        provider.generate_structured(
+            system_prompt="secret system prompt",
+            user_prompt="private candidate profile",
+            output_schema=ExampleOutput,
+        )
+
+    message = str(error_info.value)
+    assert '"loc": ["score"]' in message
+    assert '"type": "missing"' in message
+    assert '"msg": "Field required"' in message
+    assert "validation_errors=" in message
+    assert "secret system prompt" not in message
+    assert "private candidate profile" not in message
+    assert isinstance(error_info.value.__cause__, ValidationError)
+    assert call_count == 2
+
+
+def test_structured_model_response_is_available_only_in_debug_log(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    raw_output = '{"name":"Docker"}'
+
+    def fake_post(*args: object, **kwargs: object) -> FakeResponse:
+        return FakeResponse({"message": {"content": raw_output}})
+
+    monkeypatch.setattr(requests, "post", fake_post)
+    provider = OllamaLLMProvider(Settings(ollama_max_retries=0))
+
+    with caplog.at_level("DEBUG"), pytest.raises(InvalidStructuredOutputError):
+        provider.generate_structured(
+            system_prompt="secret system prompt",
+            user_prompt="private candidate profile",
+            output_schema=ExampleOutput,
+        )
+
+    debug_messages = [record.message for record in caplog.records if record.levelname == "DEBUG"]
+    assert any(raw_output in message for message in debug_messages)
+    assert all("secret system prompt" not in message for message in debug_messages)
+    assert all("private candidate profile" not in message for message in debug_messages)

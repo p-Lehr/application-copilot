@@ -235,9 +235,31 @@ def test_provider_error_is_passed_through() -> None:
 
 def test_invalid_structured_output_is_mapped_to_provider_error() -> None:
     with pytest.raises(InvalidStructuredOutputError) as error_info:
-        RequirementParser(FakeLLMProvider({"requirements": []})).parse("Anzeige")
+        RequirementParser(FakeLLMProvider({"requirements": []})).parse(
+            "Anzeige", job_id="job-diagnostic"
+        )
 
+    assert "stage=requirement_parser" in str(error_info.value)
+    assert "job_id=job-diagnostic" in str(error_info.value)
     assert error_info.value.__cause__ is not None
+
+
+class InvalidOutputProvider:
+    def __init__(self) -> None:
+        self.error = InvalidStructuredOutputError("provider structured output failed")
+
+    def generate_structured(self, **kwargs: object) -> NoReturn:
+        raise self.error
+
+
+def test_parser_adds_context_and_preserves_provider_error_chain() -> None:
+    provider = InvalidOutputProvider()
+
+    with pytest.raises(InvalidStructuredOutputError) as error_info:
+        RequirementParser(provider).parse("Anzeige", job_id="job-42")
+
+    assert "stage=requirement_parser job_id=job-42" in str(error_info.value)
+    assert error_info.value.__cause__ is provider.error
 
 
 def test_parser_has_no_candidate_profile_dependency() -> None:

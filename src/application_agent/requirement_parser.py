@@ -147,7 +147,12 @@ class RequirementParser:
                     ],
                 },
             )
+        except InvalidStructuredOutputError as error:
+            raise InvalidStructuredOutputError(
+                f"stage=requirement_parser job_id={job_id}: {error}"
+            ) from error
         except ValidationError as error:
             raise InvalidStructuredOutputError(
+                f"stage=requirement_parser job_id={job_id}: "
                 "The requirement extraction output could not be validated"
             ) from error

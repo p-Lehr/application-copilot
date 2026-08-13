@@ -1,3 +1,4 @@
+import json
 import logging
 from typing import Any, TypeVar
 
@@ -36,6 +37,7 @@ class OllamaLLMProvider:
             "stream": False,
             "think": False,
             "format": output_schema.model_json_schema(),
+            "options": {"temperature": self._settings.ollama_temperature},
         }
         url = f"{self._settings.ollama_base_url.rstrip('/')}/api/chat"
         total_attempts = self._settings.ollama_max_retries + 1
@@ -71,9 +73,18 @@ class OllamaLLMProvider:
                     continue
                 self._log_failure(attempt, total_attempts, http_error)
                 raise http_error from exc
+            except ValidationError as exc:
+                structured_output_error = InvalidStructuredOutputError(
+                    "Ollama returned output that does not match the requested schema. "
+                    f"validation_errors={self._safe_validation_errors(exc)}"
+                )
+                if attempt < total_attempts:
+                    self._log_retry(attempt, total_attempts, structured_output_error)
+                    continue
+                self._log_failure(attempt, total_attempts, structured_output_error)
+                raise structured_output_error from exc
             except (
                 requests.exceptions.JSONDecodeError,
-                ValidationError,
                 ValueError,
                 TypeError,
             ) as exc:
@@ -120,7 +131,20 @@ class OllamaLLMProvider:
         content = message.get("content")
         if not isinstance(content, str):
             raise TypeError("Ollama response content is not a string.")
+        logger.debug("Ollama structured response content=%s", content)
         return output_schema.model_validate_json(content)
+
+    @staticmethod
+    def _safe_validation_errors(error: ValidationError) -> str:
+        details = [
+            {
+                "loc": list(detail["loc"]),
+                "type": detail["type"],
+                "msg": detail["msg"],
+            }
+            for detail in error.errors(include_url=False, include_input=False)
+        ]
+        return json.dumps(details, ensure_ascii=False)
 
     def _log_retry(self, attempt: int, total_attempts: int, error: Exception) -> None:
         logger.warning(

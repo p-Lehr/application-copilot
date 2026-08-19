@@ -5,6 +5,7 @@ from fastapi.responses import JSONResponse
 
 from application_agent.errors import (
     AnalysisWorkflowError,
+    DatabaseUnavailableError,
     EvidenceMatchingValidationError,
     FitScoringValidationError,
     InvalidStructuredOutputError,
@@ -12,7 +13,9 @@ from application_agent.errors import (
     ModelTimeoutError,
     ModelUnavailableError,
     NoRequirementsExtractedError,
+    PersistenceError,
     RejectedClaimError,
+    ResourceNotFoundError,
 )
 
 logger = logging.getLogger(__name__)
@@ -113,6 +116,33 @@ async def handle_analysis_failure(
     )
 
 
+async def handle_database_unavailable(request: Request, exc: Exception) -> JSONResponse:
+    _log_error(request, exc)
+    return _error_response(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        code="database_unavailable",
+        message="The database is currently unavailable.",
+    )
+
+
+async def handle_resource_not_found(request: Request, exc: Exception) -> JSONResponse:
+    _log_error(request, exc)
+    return _error_response(
+        status_code=status.HTTP_404_NOT_FOUND,
+        code="resource_not_found",
+        message="The requested resource was not found.",
+    )
+
+
+async def handle_persistence_error(request: Request, exc: Exception) -> JSONResponse:
+    _log_error(request, exc)
+    return _error_response(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        code="persistence_error",
+        message="The operation could not be persisted.",
+    )
+
+
 async def handle_unexpected_error(
     request: Request,
     exc: Exception,
@@ -130,6 +160,9 @@ async def handle_unexpected_error(
 
 
 def register_exception_handlers(app: FastAPI) -> None:
+    app.add_exception_handler(DatabaseUnavailableError, handle_database_unavailable)
+    app.add_exception_handler(ResourceNotFoundError, handle_resource_not_found)
+    app.add_exception_handler(PersistenceError, handle_persistence_error)
     app.add_exception_handler(
         NoRequirementsExtractedError,
         handle_no_requirements,

@@ -32,3 +32,15 @@ class NoRequirementsExtractedError(AnalysisWorkflowError):
 
 class RejectedClaimError(AnalysisWorkflowError):
     """Raised when deterministic claim validation rejects a match."""
+
+
+class PersistenceError(RuntimeError):
+    """Base error for controlled persistence failures."""
+
+
+class DatabaseUnavailableError(PersistenceError):
+    """Raised when the configured database cannot be reached."""
+
+
+class ResourceNotFoundError(PersistenceError):
+    """Raised when persistence references an unknown required resource."""

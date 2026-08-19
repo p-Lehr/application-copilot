@@ -17,6 +17,7 @@ from application_agent.domain.models.matching import (
 )
 from application_agent.domain.models.retrieval import EvidenceCandidate
 from application_agent.domain.models.state import AgentState
+from application_agent.domain.models.stored_analysis import StoredAnalysis
 
 __all__ = [
     "AgentState",
@@ -33,4 +34,5 @@ __all__ = [
     "RequirementMatch",
     "RolePreferences",
     "Skill",
+    "StoredAnalysis",
 ]

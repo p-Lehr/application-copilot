@@ -1,13 +1,28 @@
+from functools import lru_cache
 from pathlib import Path
+from typing import Annotated
+
+from fastapi import Depends
+from sqlalchemy import Engine, text
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session, sessionmaker
 
 from application_agent.adapters.llm.ollama_provider import OllamaLLMProvider
+from application_agent.adapters.persistence import (
+    PostgreSQLAnalysisRepository,
+    PostgreSQLJobRepository,
+    PostgreSQLProfileRepository,
+)
+from application_agent.adapters.persistence.database import create_db_engine, create_session_factory
 from application_agent.adapters.retrieval import KeywordEvidenceRetriever
-from application_agent.application import AnalyzeJobUseCase
+from application_agent.application import AnalyzeAndPersistJobUseCase, AnalyzeJobUseCase
 from application_agent.claim_validator import ClaimValidator
 from application_agent.config import Settings
 from application_agent.domain.models import CandidateProfile
+from application_agent.errors import DatabaseUnavailableError
 from application_agent.evidence_matcher import EvidenceMatcher
 from application_agent.hard_blockers import HardBlockerEvaluator
+from application_agent.ports import AnalysisRepository, JobRepository, ProfileRepository
 from application_agent.recommendation_service import RecommendationService
 from application_agent.requirement_parser import RequirementParser
 from application_agent.scoring import FitScorer
@@ -16,8 +31,26 @@ PROJECT_ROOT = Path(__file__).resolve().parents[3]
 PROFILE_PATH = PROJECT_ROOT / "data" / "profiles" / "patrick_profile.json"
 
 
-def check_readiness() -> bool:
-    return True
+@lru_cache
+def get_database_engine() -> Engine:
+    database_url = Settings().database_url
+    if not database_url:
+        raise DatabaseUnavailableError("DATABASE_URL is not configured")
+    return create_db_engine(database_url)
+
+
+@lru_cache
+def get_session_factory() -> sessionmaker[Session]:
+    return create_session_factory(get_database_engine())
+
+
+def check_readiness(engine: Annotated[Engine, Depends(get_database_engine)]) -> bool:
+    try:
+        with engine.connect() as connection:
+            connection.execute(text("SELECT 1"))
+        return True
+    except SQLAlchemyError:
+        return False
 
 
 def get_candidate_profile() -> CandidateProfile:
@@ -27,7 +60,6 @@ def get_candidate_profile() -> CandidateProfile:
 def get_analyze_job_use_case() -> AnalyzeJobUseCase:
     settings = Settings()
     llm_provider = OllamaLLMProvider(settings)
-
     return AnalyzeJobUseCase(
         requirement_parser=RequirementParser(llm_provider),
         retrieval_provider=KeywordEvidenceRetriever(),
@@ -37,3 +69,30 @@ def get_analyze_job_use_case() -> AnalyzeJobUseCase:
         hard_blocker_evaluator=HardBlockerEvaluator(),
         recommendation_service=RecommendationService(),
     )
+
+
+def get_profile_repository(
+    factory: Annotated[sessionmaker[Session], Depends(get_session_factory)],
+) -> ProfileRepository:
+    return PostgreSQLProfileRepository(factory)
+
+
+def get_job_repository(
+    factory: Annotated[sessionmaker[Session], Depends(get_session_factory)],
+) -> JobRepository:
+    return PostgreSQLJobRepository(factory)
+
+
+def get_analysis_repository(
+    factory: Annotated[sessionmaker[Session], Depends(get_session_factory)],
+) -> AnalysisRepository:
+    return PostgreSQLAnalysisRepository(factory)
+
+
+def get_analyze_and_persist_use_case(
+    analyze_job: Annotated[AnalyzeJobUseCase, Depends(get_analyze_job_use_case)],
+    profiles: Annotated[ProfileRepository, Depends(get_profile_repository)],
+    jobs: Annotated[JobRepository, Depends(get_job_repository)],
+    analyses: Annotated[AnalysisRepository, Depends(get_analysis_repository)],
+) -> AnalyzeAndPersistJobUseCase:
+    return AnalyzeAndPersistJobUseCase(analyze_job, profiles, jobs, analyses)

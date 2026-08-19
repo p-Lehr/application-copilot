@@ -9,6 +9,10 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
+    # Database
+    database_url: str | None = None
+
+    # LLM Provider
     llm_provider: str = "ollama"
 
     ollama_base_url: str = "http://localhost:11434"

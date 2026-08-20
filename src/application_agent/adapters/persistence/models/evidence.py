@@ -10,6 +10,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from application_agent.adapters.persistence.database import Base
 
 if TYPE_CHECKING:
+    from application_agent.adapters.persistence.models.embedding import EvidenceEmbeddingModel
     from application_agent.adapters.persistence.models.matching import MatchEvidenceModel
     from application_agent.adapters.persistence.models.profile import ProfileModel
 
@@ -37,5 +38,10 @@ class EvidenceItemModel(Base):
     profile: Mapped[ProfileModel] = relationship(back_populates="evidence_items")
     match_links: Mapped[list[MatchEvidenceModel]] = relationship(
         back_populates="evidence",
+        passive_deletes=True,
+    )
+    embeddings: Mapped[list[EvidenceEmbeddingModel]] = relationship(
+        back_populates="evidence_item",
+        cascade="all, delete-orphan",
         passive_deletes=True,
     )

@@ -1,9 +1,11 @@
+from pgvector.sqlalchemy import VECTOR
 from sqlalchemy import CheckConstraint, Table, UniqueConstraint, inspect
 
 from application_agent.adapters.persistence.database import Base
 from application_agent.adapters.persistence.models import (
     AnalysisModel,
     AnalysisScoreModel,
+    EvidenceEmbeddingModel,
     EvidenceItemModel,
     JobModel,
     JobRequirementModel,
@@ -17,6 +19,7 @@ def test_all_expected_tables_are_registered() -> None:
     expected_tables = {
         "profiles",
         "evidence_items",
+        "evidence_embeddings",
         "jobs",
         "job_requirements",
         "analyses",
@@ -31,6 +34,7 @@ def test_all_expected_tables_are_registered() -> None:
 def test_foreign_keys_point_to_internal_uuid_ids() -> None:
     expected_foreign_keys = {
         ("evidence_items", "profile_id"): ("profiles", "id"),
+        ("evidence_embeddings", "evidence_item_id"): ("evidence_items", "id"),
         ("job_requirements", "job_id"): ("jobs", "id"),
         ("analyses", "job_id"): ("jobs", "id"),
         ("analyses", "profile_id"): ("profiles", "id"),
@@ -69,6 +73,7 @@ def test_foreign_keys_point_to_internal_uuid_ids() -> None:
 def test_foreign_key_delete_rules() -> None:
     expected_ondelete = {
         ("evidence_items", "profile_id"): None,
+        ("evidence_embeddings", "evidence_item_id"): "CASCADE",
         ("job_requirements", "job_id"): "CASCADE",
         ("analyses", "job_id"): "RESTRICT",
         ("analyses", "profile_id"): "RESTRICT",
@@ -91,6 +96,7 @@ def test_foreign_key_delete_rules() -> None:
 def test_required_unique_constraints_exist() -> None:
     expected_unique_constraints = {
         "evidence_items": {"profile_id", "evidence_id"},
+        "evidence_embeddings": {"evidence_item_id", "model_name"},
         "job_requirements": {"job_id", "requirement_id"},
         "requirement_matches": {"analysis_id", "requirement_id"},
     }
@@ -141,6 +147,7 @@ def test_relationships_are_configured() -> None:
     profile_relationships = inspect(ProfileModel).relationships
     job_relationships = inspect(JobModel).relationships
     analysis_relationships = inspect(AnalysisModel).relationships
+    evidence_relationships = inspect(EvidenceItemModel).relationships
 
     assert any(
         relationship.mapper.class_ is EvidenceItemModel and relationship.uselist
@@ -166,12 +173,25 @@ def test_relationships_are_configured() -> None:
         relationship.mapper.class_ is AnalysisScoreModel and not relationship.uselist
         for relationship in analysis_relationships
     )
+    assert any(
+        relationship.mapper.class_ is EvidenceEmbeddingModel and relationship.uselist
+        for relationship in evidence_relationships
+    )
+
+
+def test_evidence_embedding_columns() -> None:
+    table = Base.metadata.tables["evidence_embeddings"]
+
+    assert isinstance(table.c.embedding.type, VECTOR)
+    assert table.c.embedding.type.dim == 1024
+    assert all(not column.nullable for column in table.c)
 
 
 def test_all_models_use_the_expected_tables() -> None:
     expected_mapping = {
         ProfileModel: "profiles",
         EvidenceItemModel: "evidence_items",
+        EvidenceEmbeddingModel: "evidence_embeddings",
         JobModel: "jobs",
         JobRequirementModel: "job_requirements",
         AnalysisModel: "analyses",

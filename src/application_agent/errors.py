@@ -14,6 +14,22 @@ class InvalidStructuredOutputError(LLMProviderError):
     """Raised when the model response cannot be validated."""
 
 
+class EmbeddingProviderError(RuntimeError):
+    """Base error for embedding provider failures."""
+
+
+class EmbeddingModelUnavailableError(EmbeddingProviderError):
+    """Raised when the embedding model or provider is unavailable."""
+
+
+class EmbeddingTimeoutError(EmbeddingProviderError):
+    """Raised when an embedding request exceeds its timeout."""
+
+
+class InvalidEmbeddingOutputError(EmbeddingProviderError):
+    """Raised when an embedding response cannot be validated."""
+
+
 class EvidenceMatchingValidationError(ValueError):
     """Raised when an evidence match violates deterministic domain rules."""
 

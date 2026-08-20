@@ -3,7 +3,7 @@ from collections.abc import Iterator
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import Engine
+from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.schema import CreateSchema, DropSchema
 
@@ -22,6 +22,7 @@ def persistence_engine() -> Iterator[Engine]:
     base_engine = create_db_engine(database_url)
     schema = f"test_persistence_{uuid4().hex}"
     with base_engine.begin() as connection:
+        connection.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
         connection.execute(CreateSchema(schema))
     engine = base_engine.execution_options(schema_translate_map={None: schema})
     Base.metadata.create_all(engine)

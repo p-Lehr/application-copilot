@@ -17,6 +17,7 @@ class Settings(BaseSettings):
 
     ollama_base_url: str = "http://localhost:11434"
     ollama_model: str = "qwen3.5:4b"
+    ollama_embedding_model: str = "qwen3-embedding:0.6b"
     ollama_temperature: float = Field(default=0.0, ge=0.0, le=2.0)
 
     ollama_connect_timeout: float = Field(default=5.0, gt=0)

@@ -5,5 +5,15 @@ from application_agent.application.analyze_and_persist import (
     AnalyzeAndPersistResult,
 )
 from application_agent.application.analyze_job import AnalyzeJobUseCase
+from application_agent.application.index_evidence_embeddings import (
+    EvidenceIndexingResult,
+    IndexEvidenceEmbeddingsUseCase,
+)
 
-__all__ = ["AnalyzeAndPersistJobUseCase", "AnalyzeAndPersistResult", "AnalyzeJobUseCase"]
+__all__ = [
+    "AnalyzeAndPersistJobUseCase",
+    "AnalyzeAndPersistResult",
+    "AnalyzeJobUseCase",
+    "EvidenceIndexingResult",
+    "IndexEvidenceEmbeddingsUseCase",
+]

@@ -7,6 +7,7 @@ from sqlalchemy import Engine, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
+from application_agent.adapters.embedding import OllamaEmbeddingProvider
 from application_agent.adapters.llm.ollama_provider import OllamaLLMProvider
 from application_agent.adapters.persistence import (
     PostgreSQLAnalysisRepository,
@@ -14,7 +15,11 @@ from application_agent.adapters.persistence import (
     PostgreSQLProfileRepository,
 )
 from application_agent.adapters.persistence.database import create_db_engine, create_session_factory
-from application_agent.adapters.retrieval import KeywordEvidenceRetriever
+from application_agent.adapters.retrieval import (
+    HybridEvidenceRetriever,
+    KeywordEvidenceRetriever,
+    PgVectorEvidenceRetriever,
+)
 from application_agent.application import AnalyzeAndPersistJobUseCase, AnalyzeJobUseCase
 from application_agent.claim_validator import ClaimValidator
 from application_agent.config import Settings
@@ -24,6 +29,7 @@ from application_agent.evidence_matcher import EvidenceMatcher
 from application_agent.hard_blockers import HardBlockerEvaluator
 from application_agent.ports import AnalysisRepository, JobRepository, ProfileRepository
 from application_agent.recommendation_service import RecommendationService
+from application_agent.requirement_embedding_text import RequirementEmbeddingTextBuilder
 from application_agent.requirement_parser import RequirementParser
 from application_agent.scoring import FitScorer
 
@@ -57,12 +63,21 @@ def get_candidate_profile() -> CandidateProfile:
     return CandidateProfile.model_validate_json(PROFILE_PATH.read_text(encoding="utf-8"))
 
 
-def get_analyze_job_use_case() -> AnalyzeJobUseCase:
+def get_analyze_job_use_case(
+    factory: Annotated[sessionmaker[Session], Depends(get_session_factory)],
+) -> AnalyzeJobUseCase:
     settings = Settings()
     llm_provider = OllamaLLMProvider(settings)
+    keyword_retriever = KeywordEvidenceRetriever()
+    vector_retriever = PgVectorEvidenceRetriever(
+        embedding_provider=OllamaEmbeddingProvider(settings),
+        session_factory=factory,
+        text_builder=RequirementEmbeddingTextBuilder(),
+        model_name=settings.ollama_embedding_model,
+    )
     return AnalyzeJobUseCase(
         requirement_parser=RequirementParser(llm_provider),
-        retrieval_provider=KeywordEvidenceRetriever(),
+        retrieval_provider=HybridEvidenceRetriever(keyword_retriever, vector_retriever),
         evidence_matcher=EvidenceMatcher(llm_provider),
         claim_validator=ClaimValidator(),
         fit_scorer=FitScorer(),

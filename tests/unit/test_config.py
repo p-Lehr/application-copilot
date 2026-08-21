@@ -14,6 +14,7 @@ def test_settings_use_default_values(
 
     settings = Settings()
 
+    assert settings.candidate_profile_path == Path("data/profiles/patrick_profile.json")
     assert settings.llm_provider == "ollama"
     assert settings.ollama_base_url == "http://localhost:11434"
     assert settings.ollama_model == "qwen3.5:4b"
@@ -31,12 +32,14 @@ def test_settings_can_be_overridden_by_environment(
     monkeypatch.chdir(tmp_path)
 
     monkeypatch.setenv("OLLAMA_MODEL", "qwen3.5:9b")
+    monkeypatch.setenv("CANDIDATE_PROFILE_PATH", "/app/data/profiles/test_profile.json")
     monkeypatch.setenv("OLLAMA_EMBEDDING_MODEL", "embedding-test")
     monkeypatch.setenv("OLLAMA_READ_TIMEOUT", "240")
     monkeypatch.setenv("OLLAMA_TEMPERATURE", "0.25")
 
     settings = Settings()
 
+    assert settings.candidate_profile_path == Path("/app/data/profiles/test_profile.json")
     assert settings.ollama_model == "qwen3.5:9b"
     assert settings.ollama_embedding_model == "embedding-test"
     assert settings.ollama_read_timeout == 240.0

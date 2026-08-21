@@ -1,5 +1,4 @@
 from functools import lru_cache
-from pathlib import Path
 from typing import Annotated
 
 from fastapi import Depends
@@ -33,9 +32,6 @@ from application_agent.requirement_embedding_text import RequirementEmbeddingTex
 from application_agent.requirement_parser import RequirementParser
 from application_agent.scoring import FitScorer
 
-PROJECT_ROOT = Path(__file__).resolve().parents[3]
-PROFILE_PATH = PROJECT_ROOT / "data" / "profiles" / "patrick_profile.json"
-
 
 @lru_cache
 def get_database_engine() -> Engine:
@@ -60,7 +56,8 @@ def check_readiness(engine: Annotated[Engine, Depends(get_database_engine)]) -> 
 
 
 def get_candidate_profile() -> CandidateProfile:
-    return CandidateProfile.model_validate_json(PROFILE_PATH.read_text(encoding="utf-8"))
+    profile_path = Settings().candidate_profile_path
+    return CandidateProfile.model_validate_json(profile_path.read_text(encoding="utf-8"))
 
 
 def get_analyze_job_use_case(

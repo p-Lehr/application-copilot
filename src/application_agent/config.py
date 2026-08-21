@@ -1,3 +1,5 @@
+from pathlib import Path
+
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -11,6 +13,9 @@ class Settings(BaseSettings):
 
     # Database
     database_url: str | None = None
+
+    # Candidate profile
+    candidate_profile_path: Path = Path("data/profiles/patrick_profile.json")
 
     # LLM Provider
     llm_provider: str = "ollama"

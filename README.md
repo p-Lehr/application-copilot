@@ -85,6 +85,7 @@ Domain and application logic are kept independent from infrastructure technologi
 - pgvector
 - Ollama
 - FastAPI
+- Docker / Docker Compose
 
 Infrastructure implementations are injected through explicit ports.
 
@@ -415,6 +416,149 @@ Database migrations are version controlled and reproducible.
 
 ---
 
+## Local Container Runtime
+
+The application can be started as a reproducible local service stack with Docker Compose.
+
+Current runtime architecture:
+
+```text
+Windows Host
+│
+├── Ollama
+│   ├── qwen3.5:4b
+│   └── qwen3-embedding:0.6b
+│
+└── Docker Compose
+    ├── postgres
+    │   └── PostgreSQL 16 + pgvector
+    ├── migrate
+    │   └── alembic upgrade head
+    └── api
+        └── FastAPI / Uvicorn
+```
+
+The API container reaches Ollama on the Windows host through:
+
+```text
+http://host.docker.internal:11434
+```
+
+The API reaches PostgreSQL through the Compose service name:
+
+```text
+postgres:5432
+```
+
+### Docker Image
+
+The API image uses:
+
+- `python:3.12-slim`
+- `libpq5` as the required PostgreSQL runtime library
+- a non-root application user
+- environment-based configuration
+- a dedicated `.dockerignore`
+- no candidate profile or `.env` secrets baked into the image
+
+A multi-stage build was evaluated but intentionally not introduced. The current image does not require a large compiler or build toolchain, so a second build stage would add complexity without a meaningful runtime-image benefit.
+
+### Docker Compose Services
+
+The Compose stack contains three responsibilities:
+
+```text
+postgres
+→ persistent PostgreSQL + pgvector service
+
+migrate
+→ one-shot Alembic migration job
+
+api
+→ long-running FastAPI service
+```
+
+Startup ordering is explicit:
+
+```text
+PostgreSQL healthy
+→ migrations completed successfully
+→ API starts
+```
+
+PostgreSQL data is stored in the named volume:
+
+```text
+postgres_data
+```
+
+The candidate profile is mounted read-only at runtime instead of being copied into the image.
+
+### Health and Readiness
+
+Docker health checks are configured for both PostgreSQL and the API.
+
+Application endpoints remain separated by purpose:
+
+```text
+GET /health
+→ process liveness
+
+GET /ready
+→ application readiness including PostgreSQL connectivity
+```
+
+### Common Local Commands
+
+Validate the Compose configuration:
+
+```bash
+docker compose --env-file .env.docker config
+```
+
+Build and start the stack:
+
+```bash
+docker compose --env-file .env.docker up -d --build
+```
+
+Inspect all services, including the completed migration job:
+
+```bash
+docker compose --env-file .env.docker ps --all
+```
+
+Follow API logs:
+
+```bash
+docker compose --env-file .env.docker logs -f api
+```
+
+Stop and remove containers while preserving database data:
+
+```bash
+docker compose --env-file .env.docker down
+```
+
+`docker compose down -v` is intentionally not part of the normal workflow because it also removes the PostgreSQL volume.
+
+### Container Verification
+
+The Docker setup has been verified end-to-end:
+
+```text
+HTTP request
+→ FastAPI container
+→ Ollama on Windows host
+→ analysis workflow
+→ PostgreSQL + pgvector container
+→ persisted analysis
+```
+
+A persisted analysis remained available after the Compose containers were removed and recreated, confirming that database state is stored in the named volume rather than in the disposable container filesystem.
+
+---
+
 ## Error Handling
 
 External and infrastructure failures are translated into stable application-level errors.
@@ -459,6 +603,15 @@ Raw infrastructure exceptions should not leak through the public application bou
 - SQLAlchemy 2.x
 - psycopg
 - Alembic
+
+### Infrastructure
+
+- Docker
+- Docker Compose
+- PostgreSQL container based on `pgvector/pgvector:pg16`
+- named volumes
+- container health checks
+- one-shot Alembic migration service
 
 ### Quality
 
@@ -529,6 +682,21 @@ Requirement Extraction
 → Persistence
 ```
 
+### Container Smoke Tests
+
+The Docker/Compose runtime has been verified for:
+
+- reproducible API image build
+- non-root API runtime
+- PostgreSQL + pgvector startup
+- database health checks
+- automatic Alembic migrations through the dedicated `migrate` service
+- API health checks
+- `/health` and `/ready` responses
+- complete HTTP analysis and persistence flow
+- persisted analysis retrieval
+- PostgreSQL volume persistence across container recreation
+
 ---
 
 ## Quality Checks
@@ -544,6 +712,8 @@ git diff --check
 ```
 
 The project aims to keep all checks green before changes are committed.
+
+PostgreSQL/pgvector integration tests require `TEST_DATABASE_URL`. If it is not set, those infrastructure-dependent tests are intentionally skipped rather than silently connecting to an arbitrary database.
 
 ---
 
@@ -576,11 +746,21 @@ Completed areas include:
 - hybrid retrieval
 - retrieval evaluation
 - production selection of Hybrid Retrieval
+- Dockerfile for the FastAPI application
+- non-root container execution
+- Docker Compose service orchestration
+- PostgreSQL + pgvector container runtime
+- automatic Alembic migration service
+- Docker health checks for PostgreSQL and API
+- persistent PostgreSQL named volume
+- read-only candidate-profile bind mount
+- host-to-container Ollama integration through `host.docker.internal`
+- verified containerized end-to-end analysis and persistence
 
 The project has completed development through:
 
 ```text
-Phase 14
+Phase 15
 ```
 
 ---
@@ -591,18 +771,26 @@ The next engineering stages focus increasingly on production and platform toolin
 
 ### Phase 15 — Docker
 
-Planned:
+Completed:
 
-- application Dockerfile
-- PostgreSQL container
-- Docker Compose
-- container networking
-- health checks
-- persistent volumes
+- application Dockerfile based on Python 3.12 slim
+- non-root runtime user
+- `.dockerignore`
+- environment-based container configuration
+- PostgreSQL 16 + pgvector service
+- Docker Compose networking
+- persistent PostgreSQL named volume
+- read-only candidate-profile bind mount
+- PostgreSQL and API health checks
+- dedicated one-shot Alembic migration service
+- containerized API-to-database communication through `postgres:5432`
+- API-to-host Ollama communication through `host.docker.internal`
+- end-to-end container smoke test and persistence verification
+- multi-stage build evaluated and intentionally deferred
 
 ### Phase 16 — CI/CD
 
-Planned:
+Next:
 
 - GitHub Actions
 - automated linting
@@ -756,4 +944,4 @@ Disabled
 
 This project is actively under development.
 
-The current implementation establishes the core AI application and persistence architecture. Upcoming phases focus on containerization, CI/CD, evaluation, observability, agent workflows, and infrastructure engineering.
+The current implementation establishes the core AI application, retrieval/persistence architecture, and a reproducible Docker Compose runtime. The next engineering phase is GitHub Actions CI, followed by broader system evaluation, observability, controlled agent workflows, and later infrastructure engineering.

@@ -75,6 +75,9 @@ def test_create_analysis_returns_summary(client: TestClient) -> None:
 def test_create_analysis_rejects_missing_job_text(
     client: TestClient,
 ) -> None:
+    app.dependency_overrides[get_analyze_and_persist_use_case] = override_use_case
+    app.dependency_overrides[get_candidate_profile] = override_profile
+
     response = client.post(
         "/api/v1/analyses",
         json={
@@ -88,6 +91,9 @@ def test_create_analysis_rejects_missing_job_text(
 def test_create_analysis_rejects_empty_job_text(
     client: TestClient,
 ) -> None:
+    app.dependency_overrides[get_analyze_and_persist_use_case] = override_use_case
+    app.dependency_overrides[get_candidate_profile] = override_profile
+
     response = client.post(
         "/api/v1/analyses",
         json={
@@ -102,6 +108,9 @@ def test_create_analysis_rejects_empty_job_text(
 def test_create_analysis_rejects_empty_job_id(
     client: TestClient,
 ) -> None:
+    app.dependency_overrides[get_analyze_and_persist_use_case] = override_use_case
+    app.dependency_overrides[get_candidate_profile] = override_profile
+
     response = client.post(
         "/api/v1/analyses",
         json={

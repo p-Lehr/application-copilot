@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 jobs:
-  smoke:
+  quality:
     runs-on: ubuntu-latest
 
     steps:
@@ -21,7 +21,20 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Show environment
+      - name: Install dependencies
         run: |
-          python --version
-          git --version
+          python -m pip install --upgrade pip
+          python -m pip install -e .
+          python -m pip install ruff mypy pytest pytest-asyncio
+
+      - name: Ruff format check
+        run: ruff format --check .
+
+      - name: Ruff lint
+        run: ruff check .
+
+      - name: Mypy
+        run: mypy src tests scripts
+
+      - name: Pytest
+        run: pytest -v

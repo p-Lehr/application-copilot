@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   quality:
-    runs-on: ubuntu-lates
+    runs-on: ubuntu-latest
     
     services:
       postgres:

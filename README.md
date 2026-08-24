@@ -559,6 +559,52 @@ A persisted analysis remained available after the Compose containers were remove
 
 ---
 
+## Continuous Integration
+
+GitHub Actions provides the automated CI baseline for the project.
+
+The workflow is triggered by:
+
+- pushes,
+- pull requests,
+- manual `workflow_dispatch` runs.
+
+The current CI structure separates code quality and container build validation:
+
+```text
+GitHub Push / Pull Request
+        |
+        v
+quality
+  |-- Python 3.12 + pip dependency cache
+  |-- Ruff format check
+  |-- Ruff lint
+  |-- mypy
+  |-- PostgreSQL 16 + pgvector service
+  `-- pytest including PostgreSQL/pgvector integration tests
+        |
+        v
+docker-build
+  `-- docker build
+```
+
+The `quality` and `docker-build` jobs are currently separate and independent. This keeps test/quality failures and container-build failures visible as distinct CI responsibilities.
+
+The Python setup uses the built-in pip cache from `actions/setup-python`, keyed through `pyproject.toml`. The cache reduces repeated dependency downloads while dependency installation still runs on every fresh CI runner.
+
+The PostgreSQL/pgvector integration tests run against an ephemeral `pgvector/pgvector:pg16` service container. `TEST_DATABASE_URL` is supplied only to the pytest step. The database uses CI-only credentials and is discarded with the runner after the job.
+
+The workflow uses minimal repository permissions (`contents: read`) and does not contain production secrets.
+
+CI intentionally does not run the local Ollama smoke tests. Model-dependent tests use fakes or controlled fixtures; real Ollama checks remain local integration/E2E validation.
+
+During the first CI runs, two hidden local dependencies were exposed and corrected:
+
+- API validation tests unintentionally resolved production database dependencies; they now use dependency overrides consistently.
+- candidate-profile data-quality tests depended on the private local profile file. Those checks were moved out of normal pytest execution into `scripts/validate_candidate_profile.py`.
+
+---
+
 ## Error Handling
 
 External and infrastructure failures are translated into stable application-level errors.
@@ -612,6 +658,8 @@ Raw infrastructure exceptions should not leak through the public application bou
 - named volumes
 - container health checks
 - one-shot Alembic migration service
+- GitHub Actions CI
+- ephemeral PostgreSQL/pgvector CI service
 
 ### Quality
 
@@ -621,6 +669,8 @@ Raw infrastructure exceptions should not leak through the public application bou
 - integration tests
 - real PostgreSQL tests
 - retrieval evaluation
+- automated GitHub Actions quality checks
+- Docker build validation
 
 ---
 
@@ -655,6 +705,18 @@ These tests cover topics including:
 - pgvector storage
 - cosine-distance search
 - transaction behavior
+
+In GitHub Actions, these tests run against an ephemeral `pgvector/pgvector:pg16` service with an explicit `TEST_DATABASE_URL`, so the database-dependent tests are executed rather than skipped.
+
+### Local Candidate Profile Validation
+
+The private candidate profile is intentionally not required by normal CI tests. Profile-specific data-quality checks are executed locally through:
+
+```bash
+python scripts/validate_candidate_profile.py
+```
+
+This keeps CI reproducible without publishing private candidate-profile data.
 
 ### Real AI Smoke Tests
 
@@ -713,7 +775,13 @@ git diff --check
 
 The project aims to keep all checks green before changes are committed.
 
-PostgreSQL/pgvector integration tests require `TEST_DATABASE_URL`. If it is not set, those infrastructure-dependent tests are intentionally skipped rather than silently connecting to an arbitrary database.
+CI runs the non-mutating format check:
+
+```bash
+ruff format --check .
+```
+
+PostgreSQL/pgvector integration tests require `TEST_DATABASE_URL`. Locally they are intentionally skipped when it is absent. GitHub Actions provides the variable together with an ephemeral pgvector-enabled PostgreSQL service, so those tests run fully in CI.
 
 ---
 
@@ -756,11 +824,16 @@ Completed areas include:
 - read-only candidate-profile bind mount
 - host-to-container Ollama integration through `host.docker.internal`
 - verified containerized end-to-end analysis and persistence
+- GitHub Actions CI on push and pull request
+- automated Ruff format/lint and mypy checks
+- automated pytest execution with real PostgreSQL/pgvector service
+- Docker image build validation in a separate CI job
+- minimal CI repository permissions
 
 The project has completed development through:
 
 ```text
-Phase 15
+Phase 16
 ```
 
 ---
@@ -788,15 +861,23 @@ Completed:
 - end-to-end container smoke test and persistence verification
 - multi-stage build evaluated and intentionally deferred
 
-### Phase 16 — CI/CD
+### Phase 16 — CI
 
-Next:
+Completed:
 
-- GitHub Actions
-- automated linting
-- type checking
-- automated tests
-- build validation
+- GitHub Actions workflow for push, pull request, and manual execution
+- Python 3.12 runner setup
+- pip dependency caching via `actions/setup-python` with `pyproject.toml` as cache dependency path
+- Ruff format check and lint
+- mypy type checking
+- pytest execution
+- PostgreSQL 16 + pgvector service container for integration tests
+- explicit `TEST_DATABASE_URL` for CI database tests
+- Docker image build validation in a separate job
+- minimal repository permissions (`contents: read`)
+- CI-specific test isolation fixes for API dependencies and private profile data
+
+CD remains intentionally separate and is planned for the later release phase.
 
 ### Phase 17 — Evaluation
 
@@ -944,4 +1025,4 @@ Disabled
 
 This project is actively under development.
 
-The current implementation establishes the core AI application, retrieval/persistence architecture, and a reproducible Docker Compose runtime. The next engineering phase is GitHub Actions CI, followed by broader system evaluation, observability, controlled agent workflows, and later infrastructure engineering.
+The current implementation establishes the core AI application, retrieval/persistence architecture, a reproducible Docker Compose runtime, and automated GitHub Actions CI. The next engineering phase is broader system evaluation, followed by observability, controlled agent workflows, and later infrastructure engineering.

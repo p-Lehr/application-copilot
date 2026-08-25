@@ -1,6 +1,7 @@
 """Domain types for the application agent."""
 
 from application_agent.domain.enums import (
+    MatchStatus,
     Recommendation,
     RequirementCategory,
     RequirementObligation,
@@ -27,6 +28,7 @@ __all__ = [
     "JobAdvertisement",
     "JobFitReport",
     "JobRequirement",
+    "MatchStatus",
     "Recommendation",
     "RequirementCategory",
     "RequirementMatch",

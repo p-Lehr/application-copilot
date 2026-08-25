@@ -9,6 +9,11 @@ class VerificationStatus(StrEnum):
     CONFLICTING = "CONFLICTING"
 
 
+# Matching currently uses the verification vocabulary throughout the domain.  Keep the
+# evaluation-facing name as an alias so both contexts share one enum rather than drifting.
+MatchStatus = VerificationStatus
+
+
 class RequirementCategory(StrEnum):
     TECHNOLOGY = "TECHNOLOGY"
     DOMAIN_KNOWLEDGE = "DOMAIN_KNOWLEDGE"

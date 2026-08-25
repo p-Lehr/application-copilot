@@ -149,7 +149,8 @@ class RequirementParser:
             )
         except InvalidStructuredOutputError as error:
             raise InvalidStructuredOutputError(
-                f"stage=requirement_parser job_id={job_id}: {error}"
+                f"stage=requirement_parser job_id={job_id}: {error}",
+                diagnostics=error.diagnostics,
             ) from error
         except ValidationError as error:
             raise InvalidStructuredOutputError(

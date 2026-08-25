@@ -13,6 +13,15 @@ class ModelTimeoutError(LLMProviderError):
 class InvalidStructuredOutputError(LLMProviderError):
     """Raised when the model response cannot be validated."""
 
+    def __init__(
+        self,
+        message: str,
+        *,
+        diagnostics: dict[str, object] | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.diagnostics = dict(diagnostics) if diagnostics is not None else None
+
 
 class EmbeddingProviderError(RuntimeError):
     """Base error for embedding provider failures."""

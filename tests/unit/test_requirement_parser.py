@@ -246,7 +246,10 @@ def test_invalid_structured_output_is_mapped_to_provider_error() -> None:
 
 class InvalidOutputProvider:
     def __init__(self) -> None:
-        self.error = InvalidStructuredOutputError("provider structured output failed")
+        self.error = InvalidStructuredOutputError(
+            "provider structured output failed",
+            diagnostics={"response_text_length": 123},
+        )
 
     def generate_structured(self, **kwargs: object) -> NoReturn:
         raise self.error
@@ -260,6 +263,7 @@ def test_parser_adds_context_and_preserves_provider_error_chain() -> None:
 
     assert "stage=requirement_parser job_id=job-42" in str(error_info.value)
     assert error_info.value.__cause__ is provider.error
+    assert error_info.value.diagnostics == {"response_text_length": 123}
 
 
 def test_parser_has_no_candidate_profile_dependency() -> None:

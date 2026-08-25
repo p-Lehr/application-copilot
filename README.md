@@ -41,8 +41,18 @@ The project also serves as a practical learning environment for AI/ML engineerin
                          Job Advertisement
                                 |
                                 v
-                    Requirement Extraction
-                       Local LLM / Ollama
+                  Requirement Parser V2
+                Two-Stage Batched Extraction
+                         /          \
+                        /            \
+                       v              v
+              Stage 1: Source     Stage 2: Atomic
+                 Selection        Requirement Extraction
+                       \              /
+                        \            /
+                         v          v
+                 Deterministic Aggregation
+                 + Provenance Mapping
                                 |
                                 v
                        JobRequirements
@@ -111,7 +121,42 @@ Each evidence item has a stable business-level `evidence_id`.
 
 ### Structured Job Requirement Extraction
 
-Job advertisements are converted into structured `JobRequirement` objects using a local LLM.
+Job advertisements are converted into structured `JobRequirement` objects by a two-stage, batched parser.
+
+The current parser architecture separates source discovery from atomic extraction:
+
+```text
+Raw Job Segments
+      |
+      v
+Stage 1: Requirement Source Extraction
+      |
+      | relevant source_segment_ids
+      v
+Stage 2: Atomic Requirement Extraction
+      | batched, default batch size = 5
+      v
+Deterministic Aggregation
+      |
+      v
+JobRequirement objects
+```
+
+Stage 1 is intentionally recall-oriented: it selects source segments that contain at least one potentially relevant requirement. Stage 2 receives only those selected segments and extracts one or more independently assessable requirements from each segment.
+
+The LLM does **not** generate the final `source_text`. It returns source segment identifiers, while Python maps those identifiers back to the exact original job-advertisement text. This keeps provenance deterministic and prevents paraphrased or hallucinated source quotations.
+
+The parser also assigns global requirement IDs deterministically, derives importance from obligation, validates source IDs, preserves source order, and applies only conservative deterministic deduplication. Failed Stage-2 batches fail the complete parse instead of returning silent partial results.
+
+Current parser configuration used for the Phase-17 baseline:
+
+```text
+Stage 1 prompt: requirement-source-extraction-v1.1
+Stage 2 prompt: atomic-requirement-extraction-v1.0
+Stage 2 batch size: 5
+Evaluation model: qwen3.5:9b
+Temperature: 0.0
+```
 
 Requirements contain information such as:
 
@@ -130,11 +175,13 @@ LLM responses are validated against typed schemas before they enter the applicat
 
 The application uses Ollama as the local model runtime.
 
-Current generation model:
+The generation model is configurable through the application settings. The current Phase-17 parser evaluation uses:
 
 ```text
-qwen3.5:4b
+qwen3.5:9b
 ```
+
+Earlier baselines used `qwen3.5:4b`; those results remain useful as historical system baselines but are not a pure model-independent architecture comparison.
 
 The LLM integration is hidden behind provider interfaces so that the application layer is not directly coupled to Ollama.
 
@@ -145,6 +192,60 @@ The provider implementation includes:
 - retries
 - controlled error handling
 - deterministic model settings where appropriate
+
+---
+
+## Requirement Extraction Evaluation
+
+Phase 17 introduced a larger, independently labeled system-evaluation dataset with 21 job advertisements covering good, medium, poor, and edge-case fits.
+
+The frozen Requirement Ground Truth V2 contains 738 labeled requirements in total; 718 are SCORE requirements and 20 are REVIEW_ONLY. Ground truth was created independently from parser output. Atomic alignment uses source provenance plus optional `alignment_text` to support multiple independent requirements originating from the same source segment.
+
+The final two-stage parser baseline produced:
+
+| Metric | Final Two-Stage Parser |
+| --- | ---: |
+| Precision | 0.703 |
+| Recall | 0.716 |
+| F1 | 0.709 |
+| Category Accuracy | 0.827 |
+| Obligation Accuracy | 0.798 |
+| Hallucinated Requirement Rate | 0.000 |
+| Parse Success Rate | 1.000 |
+| Source Recall | 0.985 |
+| Source Precision | 0.890 |
+
+Aggregate counts:
+
+```text
+SCORE ground truth: 718
+Predicted requirements: 731
+True positives: 514
+False positives: 217
+False negatives: 204
+Successful parses: 21 / 21
+```
+
+The previous full one-shot baseline used `qwen3.5:4b` and achieved:
+
+| Metric | One-Shot Baseline | Final Two-Stage |
+| --- | ---: | ---: |
+| Precision | 0.819 | 0.703 |
+| Recall | 0.503 | 0.716 |
+| F1 | 0.623 | 0.709 |
+| Category Accuracy | 0.809 | 0.827 |
+| Obligation Accuracy | 0.970 | 0.798 |
+| Source Recall | 0.976 | 0.985 |
+
+The two-stage design materially improves atomic recall and overall F1, at the cost of lower precision and lower obligation accuracy. Because the historical one-shot baseline used a different model size, this comparison represents an **old-system vs. new-system** comparison rather than a perfectly isolated architecture A/B test.
+
+The central architectural finding is that source discovery is no longer the dominant bottleneck: almost all relevant source segments are found. The remaining errors are primarily caused by atomic interpretation and classification inside those segments.
+
+Evaluation command:
+
+```bash
+python scripts/evaluate_requirement_parser.py
+```
 
 ---
 
@@ -426,7 +527,8 @@ Current runtime architecture:
 Windows Host
 │
 ├── Ollama
-│   ├── qwen3.5:4b
+│   ├── generation model configured via environment
+│   │   └── Phase-17 evaluation: qwen3.5:9b
 │   └── qwen3-embedding:0.6b
 │
 └── Docker Compose
@@ -635,7 +737,7 @@ Raw infrastructure exceptions should not leak through the public application bou
 ### AI / ML
 
 - Ollama
-- qwen3.5:4b
+- qwen3.5:9b for the current Phase-17 parser baseline
 - qwen3-embedding:0.6b
 - structured LLM outputs
 - semantic retrieval
@@ -744,6 +846,22 @@ Requirement Extraction
 → Persistence
 ```
 
+### System Evaluation
+
+Phase 17 adds a dedicated regression/evaluation layer above normal unit and integration tests.
+
+The current Requirement Parser evaluation uses:
+
+- 21 job advertisements,
+- independently frozen Requirement Ground Truth V2,
+- atomic TP/FP/FN alignment,
+- source-level coverage metrics,
+- category and obligation accuracy,
+- hallucination tracking,
+- parse-success tracking.
+
+Evaluation data is treated as a development benchmark after prompt and architecture tuning. A fresh unseen holdout set should be created before making a final generalization claim about parser quality.
+
 ### Container Smoke Tests
 
 The Docker/Compose runtime has been verified for:
@@ -829,12 +947,14 @@ Completed areas include:
 - automated pytest execution with real PostgreSQL/pgvector service
 - Docker image build validation in a separate CI job
 - minimal CI repository permissions
+- frozen Requirement Ground Truth V2 across 21 system-evaluation cases
+- atomic Requirement Parser evaluator with source coverage metrics
+- two-stage batched Requirement Parser V2
+- recall-oriented source selection with deterministic source provenance
+- batched atomic requirement extraction with configurable batch size
+- completed 21-case Requirement Extraction baseline for Phase 17
 
-The project has completed development through:
-
-```text
-Phase 16
-```
+Phase 17 is currently in progress. The Requirement Extraction evaluation block is complete; Retrieval, Matching, and full-system evaluation remain to be completed.
 
 ---
 
@@ -881,14 +1001,41 @@ CD remains intentionally separate and is planned for the later release phase.
 
 ### Phase 17 — Evaluation
 
-Planned system-level evaluation including:
+In progress.
 
-- requirement extraction quality
-- matching accuracy
-- retrieval metrics
-- recommendation accuracy
-- hard-blocker detection
-- larger job-advertisement test set
+Completed:
+
+- 21-case job-advertisement evaluation dataset
+- independently frozen Requirement Ground Truth V2
+- Requirement Parser atomic alignment and source coverage evaluation
+- one-shot baseline
+- two-stage batched parser architecture
+- Stage-1 source-recall optimization
+- Stage-2 atomization comparison
+- final 21-case Requirement Extraction baseline
+
+Current final Requirement Extraction baseline:
+
+```text
+Precision: 0.703
+Recall:    0.716
+F1:        0.709
+Source Recall: 0.985
+Parse Success: 21 / 21
+```
+
+Still to complete in Phase 17:
+
+- Retrieval evaluation review/extension
+- Correct Evidence Rate
+- Missed Evidence Rate
+- Matching Status Accuracy
+- Unsupported Match Rate
+- Recommendation Accuracy
+- Hard-Blocker Detection
+- Unsupported Claim Rate
+- Schema Validation Rate
+- runtime and model calls per analysis
 
 ### Phase 18 — Observability
 
@@ -927,6 +1074,30 @@ Additional learning stages include:
 - Kubernetes
 - Terraform
 - deployment architecture
+
+---
+
+## Known Limitations
+
+The current evaluation intentionally records remaining weaknesses instead of hiding them through job-specific heuristics.
+
+### Requirement Extraction
+
+- **Precision remains lower than the historical one-shot parser.** The final two-stage run produced 217 false positives. Recall-oriented source discovery can admit introductory, contextual, or borderline requirement-like segments that Stage 2 then turns into requirements.
+- **Atomic extraction is not fully stable.** Some compound requirements are still under-atomized, while alternatives or lists can occasionally be over-atomized.
+- **Obligation classification is currently the largest classification regression.** Obligation Accuracy is about 0.798, below the historical one-shot baseline. In particular, MUST requirements can be classified as PREFERENCE, RESPONSIBILITY, or INFORMATIONAL. This matters because obligation influences importance, scoring, and potentially hard-blocker behavior.
+- **Category classification is good but imperfect.** Typical ambiguity remains between TECHNOLOGY, EXPERIENCE, DOMAIN_KNOWLEDGE, RESPONSIBILITY, and SOFT_SKILL.
+- **Source-language adherence is imperfect.** The model can still translate `normalized_name` even when the prompt asks it to preserve the source language.
+- **Batch composition can influence LLM output.** Changing the source-selection result changes which segments appear together in a Stage-2 batch, which can change atomic extraction or classification even with temperature 0.0.
+- **The 21 evaluation cases are now a development benchmark.** They were used during parser tuning, so final claims about generalization require a new unseen holdout dataset.
+
+### Retrieval and Downstream Evaluation
+
+- The existing retrieval benchmark from Phase 14 covers 20 manually labeled requirements and already measures Recall@5, Precision@5, MRR, and Hit@5. Phase 17 still needs to connect this to the broader system-evaluation goals, especially Correct Evidence Rate and Missed Evidence Rate.
+- Matching quality has not yet been objectively measured at the same system-evaluation level. Status Accuracy and Unsupported Match Rate remain open Phase-17 metrics.
+- Recommendation accuracy, hard-blocker detection, unsupported-claim rate, schema-validation rate, runtime, and model-call counts remain open.
+
+The project deliberately freezes the current parser before continuing downstream evaluation. Further parser tuning should only be justified by system-level evidence rather than by optimizing individual benchmark cases.
 
 ---
 
@@ -977,8 +1148,8 @@ Hybrid retrieval, for example, was selected only after comparison with the origi
 ## Current Retrieval Configuration
 
 ```text
-Generation model:
-qwen3.5:4b
+Generation model used for current Phase-17 parser evaluation:
+qwen3.5:9b
 
 Embedding model:
 qwen3-embedding:0.6b
@@ -1025,4 +1196,4 @@ Disabled
 
 This project is actively under development.
 
-The current implementation establishes the core AI application, retrieval/persistence architecture, a reproducible Docker Compose runtime, and automated GitHub Actions CI. The next engineering phase is broader system evaluation, followed by observability, controlled agent workflows, and later infrastructure engineering.
+The current implementation establishes the core AI application, retrieval/persistence architecture, a reproducible Docker Compose runtime, automated GitHub Actions CI, and the first completed block of Phase-17 system evaluation. Requirement Extraction is now frozen at the two-stage batched baseline; the next work continues Phase 17 with Retrieval, Matching, and full-system evaluation before moving to observability and later platform engineering.

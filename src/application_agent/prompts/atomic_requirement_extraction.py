@@ -2,7 +2,7 @@
 
 from application_agent.domain.enums import RequirementCategory, RequirementObligation
 
-PROMPT_VERSION = "atomic-requirement-extraction-v1"
+PROMPT_VERSION = "atomic-requirement-extraction-v1.0"
 
 _CATEGORIES = ", ".join(category.value for category in RequirementCategory)
 _OBLIGATIONS = ", ".join(obligation.value for obligation in RequirementObligation)

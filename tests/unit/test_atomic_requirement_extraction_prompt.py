@@ -8,7 +8,7 @@ from application_agent.prompts.atomic_requirement_extraction import (
 def test_atomic_prompt_version_and_recursive_atomization() -> None:
     prompt = " ".join(ATOMIC_REQUIREMENT_EXTRACTION_SYSTEM_PROMPT.split())
 
-    assert PROMPT_VERSION == "atomic-requirement-extraction-v1"
+    assert PROMPT_VERSION == "atomic-requirement-extraction-v1.0"
     assert "fachlich unabhängig bewertbare" in prompt
     assert "Frage rekursiv" in prompt
     assert "Falls ja, splitten und erneut prüfen" in prompt

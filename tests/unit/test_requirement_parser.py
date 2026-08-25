@@ -245,8 +245,8 @@ def test_metadata_describes_two_stage_strategy() -> None:
     metadata = RequirementParser(provider, batch_size=5).parse(JOB_TEXT).metadata
 
     assert metadata["parser_strategy"] == "two-stage-batched-v1"
-    assert metadata["source_prompt_version"] == "requirement-source-extraction-v1"
-    assert metadata["atomic_prompt_version"] == "atomic-requirement-extraction-v1"
+    assert metadata["source_prompt_version"] == "requirement-source-extraction-v1.1"
+    assert metadata["atomic_prompt_version"] == "atomic-requirement-extraction-v1.0"
     assert metadata["requirement_parser_batch_size"] == 5
 
 

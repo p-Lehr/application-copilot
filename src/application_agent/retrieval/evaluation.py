@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 from pydantic import BaseModel, Field, model_validator
 
 from application_agent.domain.models import CandidateProfile, JobRequirement
@@ -8,10 +11,18 @@ from application_agent.ports import RetrievalProvider
 EVALUATION_TOP_K = 5
 
 
+class GroundTruthRequirementReference(BaseModel):
+    """Stable reference to one independently labeled system requirement."""
+
+    system_case_id: str = Field(pattern=r"^eval_job_\d{3}$")
+    requirement_label_id: str = Field(pattern=r"^gt_req_\d{3}$")
+
+
 class RetrievalEvaluationCase(BaseModel):
     case_id: str = Field(min_length=1)
+    ground_truth_requirement_ref: GroundTruthRequirementReference | None = None
     requirement: JobRequirement
-    relevant_evidence_ids: list[str] = Field(min_length=1)
+    relevant_evidence_ids: list[str] = Field(default_factory=list)
     notes: str | None = None
 
     @model_validator(mode="after")
@@ -28,10 +39,23 @@ class RetrievalEvaluationDataset(BaseModel):
     cases: list[RetrievalEvaluationCase]
 
     @model_validator(mode="after")
-    def case_ids_are_unique(self) -> RetrievalEvaluationDataset:
+    def dataset_is_consistent(self) -> RetrievalEvaluationDataset:
         case_ids = [case.case_id for case in self.cases]
         if len(case_ids) != len(set(case_ids)):
             raise ValueError("case_id must be unique")
+        if self.evaluation_version.startswith("retrieval_v2"):
+            references = [case.ground_truth_requirement_ref for case in self.cases]
+            if any(reference is None for reference in references):
+                raise ValueError(
+                    "retrieval_v2 cases require ground_truth_requirement_ref"
+                )
+            reference_keys = [
+                (reference.system_case_id, reference.requirement_label_id)
+                for reference in references
+                if reference is not None
+            ]
+            if len(reference_keys) != len(set(reference_keys)):
+                raise ValueError("ground_truth_requirement_ref must be unique")
         return self
 
 
@@ -40,21 +64,34 @@ class RetrievalMetrics(BaseModel):
     precision_at_5: float = Field(ge=0, le=1)
     reciprocal_rank: float = Field(ge=0, le=1)
     hit_at_5: int = Field(ge=0, le=1)
+    missed_evidence: int = Field(ge=0, le=1)
+    has_relevant_evidence: bool
 
 
 class RetrievalCaseResult(BaseModel):
     case_id: str
+    ground_truth_requirement_ref: GroundTruthRequirementReference | None = None
+    relevant_evidence_ids: list[str]
     predicted_evidence_ids: list[str]
     metrics: RetrievalMetrics
 
 
 class RetrieverEvaluationResult(BaseModel):
     retriever_name: str
+    number_of_cases: int = Field(ge=0)
+    number_of_cases_with_relevant_evidence: int = Field(ge=0)
+    mean_recall_at_5: float = Field(ge=0, le=1)
+    mean_precision_at_5: float = Field(ge=0, le=1)
+    mrr: float = Field(ge=0, le=1)
+    hit_rate_at_5: float = Field(ge=0, le=1)
+    missed_evidence_rate: float = Field(ge=0, le=1)
     cases: list[RetrievalCaseResult]
-    mean_recall_at_5: float
-    mean_precision_at_5: float
-    mrr: float
-    hit_rate_at_5: float
+
+
+class RetrievalEvaluationRun(BaseModel):
+    evaluation_version: str
+    top_k: int
+    results: list[RetrieverEvaluationResult]
 
 
 def validate_ground_truth(dataset: RetrievalEvaluationDataset, profile: CandidateProfile) -> None:
@@ -75,11 +112,15 @@ def calculate_metrics(
         (rank for rank, evidence_id in enumerate(predictions, start=1) if evidence_id in relevant),
         None,
     )
+    has_relevant_evidence = bool(relevant)
+    hit_at_5 = int(hits > 0)
     return RetrievalMetrics(
-        recall_at_5=hits / len(relevant),
+        recall_at_5=hits / len(relevant) if relevant else 0.0,
         precision_at_5=hits / len(predictions) if predictions else 0.0,
         reciprocal_rank=1 / first_relevant_rank if first_relevant_rank is not None else 0.0,
-        hit_at_5=int(hits > 0),
+        hit_at_5=hit_at_5,
+        missed_evidence=1 - hit_at_5 if has_relevant_evidence else 0,
+        has_relevant_evidence=has_relevant_evidence,
     )
 
 
@@ -99,16 +140,40 @@ def evaluate_retriever(
         case_results.append(
             RetrievalCaseResult(
                 case_id=case.case_id,
+                ground_truth_requirement_ref=case.ground_truth_requirement_ref,
+                relevant_evidence_ids=case.relevant_evidence_ids,
                 predicted_evidence_ids=predicted_ids,
                 metrics=calculate_metrics(case.relevant_evidence_ids, predicted_ids),
             )
         )
-    count = len(case_results)
+    positive_results = [
+        result for result in case_results if result.metrics.has_relevant_evidence
+    ]
+    positive_count = len(positive_results)
+
+    def positive_mean(field: str) -> float:
+        if not positive_results:
+            return 0.0
+        return sum(float(getattr(item.metrics, field)) for item in positive_results) / positive_count
+
+    hit_rate = positive_mean("hit_at_5")
     return RetrieverEvaluationResult(
         retriever_name=name,
+        number_of_cases=len(case_results),
+        number_of_cases_with_relevant_evidence=positive_count,
+        mean_recall_at_5=positive_mean("recall_at_5"),
+        mean_precision_at_5=positive_mean("precision_at_5"),
+        mrr=positive_mean("reciprocal_rank"),
+        hit_rate_at_5=hit_rate,
+        missed_evidence_rate=1 - hit_rate if positive_count else 0.0,
         cases=case_results,
-        mean_recall_at_5=sum(item.metrics.recall_at_5 for item in case_results) / count,
-        mean_precision_at_5=sum(item.metrics.precision_at_5 for item in case_results) / count,
-        mrr=sum(item.metrics.reciprocal_rank for item in case_results) / count,
-        hit_rate_at_5=sum(item.metrics.hit_at_5 for item in case_results) / count,
+    )
+
+
+def save_evaluation_run(run: RetrievalEvaluationRun, path: Path) -> None:
+    """Persist one deterministic, machine-readable evaluation result."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps(run.model_dump(mode="json"), ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
     )

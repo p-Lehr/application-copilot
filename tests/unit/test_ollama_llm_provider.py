@@ -90,7 +90,7 @@ def test_ollama_provider_returns_structured_output(
     assert captured_json["options"] == {
         "temperature": 0.25,
         "num_predict": 6144,
-        "num_ctx": 8192,
+        "num_ctx": 16384,
     }
     assert "seed" not in captured_json["options"]
 

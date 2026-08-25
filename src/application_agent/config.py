@@ -19,6 +19,7 @@ class Settings(BaseSettings):
 
     # LLM Provider
     llm_provider: str = "ollama"
+    requirement_parser_batch_size: int = Field(default=5, ge=1)
 
     ollama_base_url: str = "http://localhost:11434"
     ollama_model: str = "qwen3.5:9b"

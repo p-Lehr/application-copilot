@@ -52,7 +52,9 @@ def main() -> int:
             load_system_evaluation_cases(CASES_DIRECTORY),
             arguments.case_id,
         )
-        parser = RequirementParser(OllamaLLMProvider(settings))
+        parser = RequirementParser(
+            OllamaLLMProvider(settings), batch_size=settings.requirement_parser_batch_size
+        )
         run = run_requirement_parser_evaluation(
             cases,
             parser,

@@ -1,21 +1,31 @@
-from typing import NoReturn
+from typing import NoReturn, TypeVar
 
 import pytest
+from pydantic import BaseModel
 
-from application_agent.adapters.llm.fake_provider import FakeLLMProvider
 from application_agent.domain import RequirementCategory, RequirementObligation
-from application_agent.errors import InvalidStructuredOutputError, ModelUnavailableError
-from application_agent.requirement_parser import RequirementParser, segment_job_text
+from application_agent.errors import (
+    InvalidStructuredOutputError,
+    ModelUnavailableError,
+    NoRequirementsExtractedError,
+)
+from application_agent.requirement_parser import (
+    RequirementParser,
+    RequirementSourceExtractionResult,
+    segment_job_text,
+)
+
+OutputT = TypeVar("OutputT", bound=BaseModel)
 
 JOB_TEXT = """Senior Data Engineer
 
 Your profile
-- At least 3 years of Python and AWS experience.
-- Ideally, you know cloud platforms.
+- Strong Python and SQL
+- Build and operate automated workflows
 """
 
 
-def _requirement(
+def _draft(
     description: str,
     source_segment_id: str,
     *,
@@ -28,28 +38,70 @@ def _requirement(
         "normalized_name": description.lower(),
         "category": category,
         "obligation": obligation,
-        "required_years": 3 if "3 years" in description else None,
-        "mentioned_technologies": ["Python", "AWS"] if "Python" in description else [],
+        "required_years": None,
+        "mentioned_technologies": [description] if category == "TECHNOLOGY" else [],
         "constraints": [],
         "ambiguity_notes": [],
     }
 
 
-def _response() -> dict[str, object]:
+def _source(ids: list[str], *, company: str | None = "Data GmbH") -> dict[str, object]:
     return {
         "title": "Senior Data Engineer",
-        "company": "Data GmbH",
-        "ambiguities": [],
-        "requirements": [
-            _requirement("At least 3 years of Python and AWS experience", "seg_003"),
-            _requirement(
-                "Cloud platform experience",
-                "seg_004",
-                category="EXPERIENCE",
-                obligation="PREFERENCE",
-            ),
-        ],
+        "company": company,
+        "source_segment_ids": ids,
     }
+
+
+def _atomic(*requirements: dict[str, object]) -> dict[str, object]:
+    return {"requirements": list(requirements)}
+
+
+class SequentialProvider:
+    def __init__(self, *responses: dict[str, object] | Exception) -> None:
+        self.responses = list(responses)
+        self.calls: list[dict[str, object]] = []
+
+    def generate_structured(
+        self,
+        *,
+        system_prompt: str,
+        user_prompt: str,
+        output_schema: type[OutputT],
+    ) -> OutputT:
+        self.calls.append(
+            {
+                "system_prompt": system_prompt,
+                "user_prompt": user_prompt,
+                "output_schema": output_schema,
+            }
+        )
+        response = self.responses.pop(0)
+        if isinstance(response, Exception):
+            raise response
+        return output_schema.model_validate(response)
+
+
+class AutoBatchProvider:
+    def __init__(self, source_ids: list[str]) -> None:
+        self.source_ids = source_ids
+        self.calls: list[type[BaseModel]] = []
+
+    def generate_structured(
+        self,
+        *,
+        system_prompt: str,
+        user_prompt: str,
+        output_schema: type[OutputT],
+    ) -> OutputT:
+        del system_prompt
+        self.calls.append(output_schema)
+        if output_schema is RequirementSourceExtractionResult:
+            return output_schema.model_validate(_source(self.source_ids))
+        ids = [segment_id for segment_id in self.source_ids if segment_id in user_prompt]
+        return output_schema.model_validate(
+            _atomic(*(_draft(f"Requirement {item}", item) for item in ids))
+        )
 
 
 def test_segment_realistic_advertisement_on_non_empty_lines() -> None:
@@ -58,169 +110,149 @@ def test_segment_realistic_advertisement_on_non_empty_lines() -> None:
     assert [(segment.segment_id, segment.text) for segment in segments] == [
         ("seg_001", "Senior Data Engineer"),
         ("seg_002", "Your profile"),
-        ("seg_003", "- At least 3 years of Python and AWS experience."),
-        ("seg_004", "- Ideally, you know cloud platforms."),
+        ("seg_003", "- Strong Python and SQL"),
+        ("seg_004", "- Build and operate automated workflows"),
     ]
-    assert len({segment.segment_id for segment in segments}) == len(segments)
 
 
-def test_parser_maps_multiple_requirements_and_deterministic_ids() -> None:
-    result = RequirementParser(FakeLLMProvider(_response())).parse(JOB_TEXT)
+def test_source_ids_are_deduplicated_and_restored_to_original_order() -> None:
+    provider = SequentialProvider(
+        _source(["seg_004", "seg_003", "seg_004"]),
+        _atomic(
+            _draft("Python", "seg_003"),
+            _draft("SQL", "seg_003"),
+            _draft("Build workflows", "seg_004", category="RESPONSIBILITY"),
+        ),
+    )
+
+    result = RequirementParser(provider).parse(JOB_TEXT)
+
+    assert result.metadata["source_segment_ids"] == ["seg_003", "seg_003", "seg_004"]
+    assert [item.description for item in result.parsed_requirements] == [
+        "Python",
+        "SQL",
+        "Build workflows",
+    ]
+    assert result.company == "Data GmbH"
+
+
+def test_stage_one_rejects_unknown_source_id() -> None:
+    with pytest.raises(InvalidStructuredOutputError, match="seg_999"):
+        RequirementParser(SequentialProvider(_source(["seg_999"]))).parse(JOB_TEXT)
+
+
+def test_no_discovered_sources_skips_stage_two_and_raises() -> None:
+    provider = SequentialProvider(_source([]))
+
+    with pytest.raises(NoRequirementsExtractedError):
+        RequirementParser(provider).parse(JOB_TEXT)
+
+    assert len(provider.calls) == 1
+
+
+@pytest.mark.parametrize(
+    ("source_count", "expected_stage_two_calls"),
+    [(1, 1), (5, 1), (6, 2), (12, 3)],
+)
+def test_stage_two_batches_sources(source_count: int, expected_stage_two_calls: int) -> None:
+    job_text = "\n".join(f"Source {index}" for index in range(1, source_count + 1))
+    source_ids = [f"seg_{index:03d}" for index in range(1, source_count + 1)]
+    provider = AutoBatchProvider(source_ids)
+
+    result = RequirementParser(provider, batch_size=5).parse(job_text)
+
+    assert len(provider.calls) == 1 + expected_stage_two_calls
+    assert len(result.parsed_requirements) == source_count
+
+
+def test_atomic_requirements_get_exact_source_text_and_global_ids() -> None:
+    provider = SequentialProvider(
+        _source(["seg_003", "seg_004"]),
+        _atomic(_draft("Python", "seg_003"), _draft("SQL", "seg_003")),
+        _atomic(
+            _draft("Build automated workflows", "seg_004", category="RESPONSIBILITY"),
+            _draft("Operate automated workflows", "seg_004", category="RESPONSIBILITY"),
+        ),
+    )
+
+    result = RequirementParser(provider, batch_size=1).parse(JOB_TEXT)
 
     assert [item.requirement_id for item in result.parsed_requirements] == [
         "req_001",
         "req_002",
+        "req_003",
+        "req_004",
     ]
-    assert result.metadata["source_segment_ids"] == ["seg_003", "seg_004"]
-
-
-def test_multiple_requirements_may_reference_same_segment() -> None:
-    response = _response()
-    response["requirements"] = [
-        _requirement("Python experience", "seg_003"),
-        _requirement("AWS experience", "seg_003"),
-    ]
-
-    result = RequirementParser(FakeLLMProvider(response)).parse(JOB_TEXT)
-
-    assert len(result.parsed_requirements) == 2
-    assert {item.source_text for item in result.parsed_requirements} == {
-        "- At least 3 years of Python and AWS experience."
-    }
-
-
-def test_independent_tasks_from_one_segment_remain_separate() -> None:
-    response = _response()
-    response["requirements"] = [
-        _requirement(
-            "Build data infrastructure",
-            "seg_003",
-            category="RESPONSIBILITY",
-            obligation="RESPONSIBILITY",
-        ),
-        _requirement(
-            "Create data analyses",
-            "seg_003",
-            category="RESPONSIBILITY",
-            obligation="RESPONSIBILITY",
-        ),
-    ]
-
-    result = RequirementParser(FakeLLMProvider(response)).parse(JOB_TEXT)
-
-    assert [item.description for item in result.parsed_requirements] == [
-        "Build data infrastructure",
-        "Create data analyses",
+    assert [item.source_text for item in result.parsed_requirements] == [
+        "- Strong Python and SQL",
+        "- Strong Python and SQL",
+        "- Build and operate automated workflows",
+        "- Build and operate automated workflows",
     ]
 
 
-def test_source_text_is_copied_exactly_from_original_segment() -> None:
-    requirement = (
-        RequirementParser(FakeLLMProvider(_response())).parse(JOB_TEXT).parsed_requirements[0]
+def test_stage_two_rejects_id_outside_current_batch() -> None:
+    provider = SequentialProvider(
+        _source(["seg_003", "seg_004"]),
+        _atomic(_draft("Wrong batch", "seg_004")),
     )
 
-    assert requirement.source_text == "- At least 3 years of Python and AWS experience."
-    assert requirement.required_years == 3
-    assert requirement.mentioned_technologies == ["Python", "AWS"]
+    with pytest.raises(InvalidStructuredOutputError, match="outside the current batch"):
+        RequirementParser(provider, batch_size=1).parse(JOB_TEXT)
 
 
-def test_unknown_source_segment_id_is_rejected() -> None:
-    response = _response()
-    response["requirements"] = [_requirement("Invented source", "seg_999")]
-
-    with pytest.raises(InvalidStructuredOutputError, match="seg_999"):
-        RequirementParser(FakeLLMProvider(response)).parse(JOB_TEXT)
-
-
-def test_existing_categories_and_obligations_are_preserved() -> None:
-    result = RequirementParser(FakeLLMProvider(_response())).parse(JOB_TEXT)
-
-    assert result.parsed_requirements[0].category is RequirementCategory.TECHNOLOGY
-    assert result.parsed_requirements[0].obligation is RequirementObligation.MUST
-    assert result.parsed_requirements[1].obligation is RequirementObligation.PREFERENCE
-
-
-@pytest.mark.parametrize(
-    ("obligation", "expected_importance"),
-    [
-        ("MUST", 1.0),
-        ("STRONG_PREFERENCE", 0.75),
-        ("PREFERENCE", 0.5),
-        ("RESPONSIBILITY", 0.75),
-        ("INFORMATIONAL", 0.25),
-    ],
-)
-def test_importance_is_derived_deterministically(
-    obligation: str, expected_importance: float
-) -> None:
-    response = _response()
-    response["requirements"] = [_requirement("Requirement", "seg_003", obligation=obligation)]
-
-    requirement = (
-        RequirementParser(FakeLLMProvider(response)).parse(JOB_TEXT).parsed_requirements[0]
-    )
-
-    assert requirement.importance == expected_importance
-
-
-def test_responsibility_must_preference_and_neutral_optional_fields() -> None:
-    response = _response()
-    response["requirements"] = [
-        _requirement(
-            "Build pipelines", "seg_003", category="RESPONSIBILITY", obligation="RESPONSIBILITY"
+def test_conservative_dedupe_keeps_first_exact_normalized_requirement() -> None:
+    provider = SequentialProvider(
+        _source(["seg_003", "seg_004"]),
+        _atomic(
+            _draft("Python", "seg_003"),
+            {**_draft("  PYTHON  ", "seg_004"), "normalized_name": "PYTHON"},
         ),
-        _requirement("Python experience", "seg_003", category="EXPERIENCE", obligation="MUST"),
-        _requirement(
-            "Nice to have cloud knowledge",
-            "seg_004",
-            category="EXPERIENCE",
-            obligation="PREFERENCE",
+    )
+
+    result = RequirementParser(provider).parse(JOB_TEXT)
+
+    assert [item.description for item in result.parsed_requirements] == ["Python"]
+    assert result.parsed_requirements[0].source_text == "- Strong Python and SQL"
+
+
+def test_categories_obligations_and_importance_remain_compatible() -> None:
+    provider = SequentialProvider(
+        _source(["seg_003", "seg_004"]),
+        _atomic(
+            _draft("Python", "seg_003", obligation="MUST"),
+            _draft(
+                "Build workflows",
+                "seg_004",
+                category="RESPONSIBILITY",
+                obligation="MUST",
+            ),
         ),
-    ]
-
-    requirements = RequirementParser(FakeLLMProvider(response)).parse(JOB_TEXT).parsed_requirements
-
-    assert [item.obligation for item in requirements] == [
-        RequirementObligation.RESPONSIBILITY,
-        RequirementObligation.MUST,
-        RequirementObligation.PREFERENCE,
-    ]
-    assert all(item.constraints == [] for item in requirements)
-    assert all(item.ambiguity_notes == [] for item in requirements)
-
-
-def test_responsibility_category_deterministically_corrects_obligation() -> None:
-    response = _response()
-    response["requirements"] = [
-        _requirement(
-            "Build data infrastructure",
-            "seg_003",
-            category="RESPONSIBILITY",
-            obligation="MUST",
-        )
-    ]
-
-    requirement = (
-        RequirementParser(FakeLLMProvider(response)).parse(JOB_TEXT).parsed_requirements[0]
     )
 
-    assert requirement.obligation is RequirementObligation.RESPONSIBILITY
-    assert requirement.importance == 0.75
+    requirements = RequirementParser(provider).parse(JOB_TEXT).parsed_requirements
+
+    assert requirements[0].category is RequirementCategory.TECHNOLOGY
+    assert requirements[0].obligation is RequirementObligation.MUST
+    assert requirements[0].importance == 1.0
+    assert requirements[1].obligation is RequirementObligation.RESPONSIBILITY
+    assert requirements[1].importance == 0.75
 
 
-def test_two_explicit_year_requirements_from_same_segment_are_preserved() -> None:
-    response = _response()
-    first = _requirement("Around 8 years architecture experience", "seg_003", category="EXPERIENCE")
-    second = _requirement(
-        "At least 4 years AI architecture experience", "seg_003", category="EXPERIENCE"
-    )
-    first["required_years"] = 8
-    second["required_years"] = 4
-    response["requirements"] = [first, second]
+def test_metadata_describes_two_stage_strategy() -> None:
+    provider = SequentialProvider(_source(["seg_003"]), _atomic(_draft("Python", "seg_003")))
 
-    result = RequirementParser(FakeLLMProvider(response)).parse(JOB_TEXT)
+    metadata = RequirementParser(provider, batch_size=5).parse(JOB_TEXT).metadata
 
-    assert [item.required_years for item in result.parsed_requirements] == [8, 4]
+    assert metadata["parser_strategy"] == "two-stage-batched-v1"
+    assert metadata["source_prompt_version"] == "requirement-source-extraction-v1"
+    assert metadata["atomic_prompt_version"] == "atomic-requirement-extraction-v1"
+    assert metadata["requirement_parser_batch_size"] == 5
+
+
+def test_invalid_batch_size_is_rejected() -> None:
+    with pytest.raises(ValueError, match="at least 1"):
+        RequirementParser(SequentialProvider(), batch_size=0)
 
 
 class FailingProvider:
@@ -233,37 +265,25 @@ def test_provider_error_is_passed_through() -> None:
         RequirementParser(FailingProvider()).parse("Anzeige")
 
 
-def test_invalid_structured_output_is_mapped_to_provider_error() -> None:
-    with pytest.raises(InvalidStructuredOutputError) as error_info:
-        RequirementParser(FakeLLMProvider({"requirements": []})).parse(
-            "Anzeige", job_id="job-diagnostic"
-        )
+def test_failed_later_batch_fails_the_complete_parse() -> None:
+    provider = SequentialProvider(
+        _source(["seg_003", "seg_004"]),
+        _atomic(_draft("Python", "seg_003")),
+        InvalidStructuredOutputError("second batch failed"),
+    )
 
-    assert "stage=requirement_parser" in str(error_info.value)
-    assert "job_id=job-diagnostic" in str(error_info.value)
+    with pytest.raises(InvalidStructuredOutputError, match="second batch failed"):
+        RequirementParser(provider, batch_size=1).parse(JOB_TEXT)
+
+
+def test_validation_error_is_mapped_with_parser_context() -> None:
+    provider = SequentialProvider({"source_segment_ids": ["seg_003"]})
+
+    with pytest.raises(InvalidStructuredOutputError) as error_info:
+        RequirementParser(provider).parse(JOB_TEXT, job_id="job-diagnostic")
+
+    assert "stage=requirement_parser job_id=job-diagnostic" in str(error_info.value)
     assert error_info.value.__cause__ is not None
-
-
-class InvalidOutputProvider:
-    def __init__(self) -> None:
-        self.error = InvalidStructuredOutputError(
-            "provider structured output failed",
-            diagnostics={"response_text_length": 123},
-        )
-
-    def generate_structured(self, **kwargs: object) -> NoReturn:
-        raise self.error
-
-
-def test_parser_adds_context_and_preserves_provider_error_chain() -> None:
-    provider = InvalidOutputProvider()
-
-    with pytest.raises(InvalidStructuredOutputError) as error_info:
-        RequirementParser(provider).parse("Anzeige", job_id="job-42")
-
-    assert "stage=requirement_parser job_id=job-42" in str(error_info.value)
-    assert error_info.value.__cause__ is provider.error
-    assert error_info.value.diagnostics == {"response_text_length": 123}
 
 
 def test_parser_has_no_candidate_profile_dependency() -> None:

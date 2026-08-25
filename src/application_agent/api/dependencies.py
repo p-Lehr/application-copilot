@@ -73,7 +73,9 @@ def get_analyze_job_use_case(
         model_name=settings.ollama_embedding_model,
     )
     return AnalyzeJobUseCase(
-        requirement_parser=RequirementParser(llm_provider),
+        requirement_parser=RequirementParser(
+            llm_provider, batch_size=settings.requirement_parser_batch_size
+        ),
         retrieval_provider=HybridEvidenceRetriever(keyword_retriever, vector_retriever),
         evidence_matcher=EvidenceMatcher(llm_provider),
         claim_validator=ClaimValidator(),

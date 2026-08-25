@@ -52,7 +52,9 @@ def load_profile() -> CandidateProfile:
 def build_use_case(settings: Settings) -> AnalyzeJobUseCase:
     llm_provider = OllamaLLMProvider(settings)
     return AnalyzeJobUseCase(
-        requirement_parser=RequirementParser(llm_provider),
+        requirement_parser=RequirementParser(
+            llm_provider, batch_size=settings.requirement_parser_batch_size
+        ),
         retrieval_provider=KeywordEvidenceRetriever(),
         evidence_matcher=EvidenceMatcher(llm_provider),
         claim_validator=ClaimValidator(),

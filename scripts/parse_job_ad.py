@@ -61,7 +61,10 @@ def main() -> int:
 
     try:
         job_text = arguments.job_file.read_text(encoding="utf-8")
-        parser = RequirementParser(OllamaLLMProvider(Settings()))
+        settings = Settings()
+        parser = RequirementParser(
+            OllamaLLMProvider(settings), batch_size=settings.requirement_parser_batch_size
+        )
         job = parser.parse(
             job_text,
             job_id=arguments.job_file.stem,

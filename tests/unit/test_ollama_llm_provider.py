@@ -62,6 +62,7 @@ def test_ollama_provider_returns_structured_output(
         ollama_base_url="http://test-ollama:11434",
         ollama_model="test-model",
         ollama_temperature=0.25,
+        ollama_num_predict=6144,
         ollama_connect_timeout=1.0,
         ollama_read_timeout=2.0,
         ollama_max_retries=0,
@@ -86,7 +87,11 @@ def test_ollama_provider_returns_structured_output(
     assert captured_json["model"] == "test-model"
     assert captured_json["stream"] is False
     assert captured_json["think"] is False
-    assert captured_json["options"] == {"temperature": 0.25}
+    assert captured_json["options"] == {
+        "temperature": 0.25,
+        "num_predict": 6144,
+        "num_ctx": 8192,
+    }
     assert "seed" not in captured_json["options"]
 
 
@@ -211,10 +216,14 @@ def test_validation_error_details_are_preserved_without_prompt_content(
     assert "secret system prompt" not in message
     assert "private candidate profile" not in message
     assert isinstance(error_info.value.__cause__, ValidationError)
+    assert error_info.value.diagnostics is not None
+    assert error_info.value.diagnostics["response_text_length"] == len('{"name":"Docker"}')
+    assert error_info.value.diagnostics["done_reason"] is None
+    assert error_info.value.diagnostics["response_appears_incomplete"] is False
     assert call_count == 2
 
 
-def test_structured_model_response_is_available_only_in_debug_log(
+def test_debug_log_contains_only_safe_response_metadata(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -234,6 +243,42 @@ def test_structured_model_response_is_available_only_in_debug_log(
         )
 
     debug_messages = [record.message for record in caplog.records if record.levelname == "DEBUG"]
-    assert any(raw_output in message for message in debug_messages)
+    assert all(raw_output not in message for message in debug_messages)
+    assert any(f"response_text_length={len(raw_output)}" in message for message in debug_messages)
     assert all("secret system prompt" not in message for message in debug_messages)
     assert all("private candidate profile" not in message for message in debug_messages)
+
+
+def test_incomplete_json_diagnostics_include_done_reason_and_length(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    raw_output = '{"name":"Docker","score":'
+
+    def fake_post(*args: object, **kwargs: object) -> FakeResponse:
+        return FakeResponse(
+            {
+                "message": {"content": raw_output},
+                "done_reason": "length",
+            }
+        )
+
+    monkeypatch.setattr(requests, "post", fake_post)
+    provider = OllamaLLMProvider(Settings(ollama_max_retries=0))
+
+    with pytest.raises(InvalidStructuredOutputError) as error_info:
+        provider.generate_structured(
+            system_prompt="system",
+            user_prompt="private input",
+            output_schema=ExampleOutput,
+        )
+
+    diagnostics = error_info.value.diagnostics
+    assert diagnostics is not None
+    assert diagnostics["done_reason"] == "length"
+    assert diagnostics["response_text_length"] == len(raw_output)
+    assert diagnostics["response_appears_incomplete"] is True
+    validation_errors = diagnostics["validation_errors"]
+    assert isinstance(validation_errors, list)
+    assert validation_errors[0]["type"] == "json_invalid"
+    assert validation_errors[0]["loc"] == []
+    assert "EOF" in validation_errors[0]["msg"]

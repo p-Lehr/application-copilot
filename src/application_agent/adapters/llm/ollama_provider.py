@@ -37,7 +37,11 @@ class OllamaLLMProvider:
             "stream": False,
             "think": False,
             "format": output_schema.model_json_schema(),
-            "options": {"temperature": self._settings.ollama_temperature},
+            "options": {
+                "temperature": self._settings.ollama_temperature,
+                "num_predict": self._settings.ollama_num_predict,
+                "num_ctx": self._settings.ollama_num_ctx,
+            },
         }
         url = f"{self._settings.ollama_base_url.rstrip('/')}/api/chat"
         total_attempts = self._settings.ollama_max_retries + 1
@@ -73,29 +77,25 @@ class OllamaLLMProvider:
                     continue
                 self._log_failure(attempt, total_attempts, http_error)
                 raise http_error from exc
-            except ValidationError as exc:
-                structured_output_error = InvalidStructuredOutputError(
-                    "Ollama returned output that does not match the requested schema. "
-                    f"validation_errors={self._safe_validation_errors(exc)}"
-                )
+            except InvalidStructuredOutputError as structured_output_error:
                 if attempt < total_attempts:
                     self._log_retry(attempt, total_attempts, structured_output_error)
                     continue
                 self._log_failure(attempt, total_attempts, structured_output_error)
-                raise structured_output_error from exc
+                raise
             except (
                 requests.exceptions.JSONDecodeError,
                 ValueError,
                 TypeError,
             ) as exc:
-                structured_output_error = InvalidStructuredOutputError(
+                mapped_output_error = InvalidStructuredOutputError(
                     "Ollama returned output that does not match the requested schema."
                 )
                 if attempt < total_attempts:
-                    self._log_retry(attempt, total_attempts, structured_output_error)
+                    self._log_retry(attempt, total_attempts, mapped_output_error)
                     continue
-                self._log_failure(attempt, total_attempts, structured_output_error)
-                raise structured_output_error from exc
+                self._log_failure(attempt, total_attempts, mapped_output_error)
+                raise mapped_output_error from exc
 
             logger.info(
                 "Ollama request succeeded model=%s attempt=%d/%d",
@@ -131,8 +131,27 @@ class OllamaLLMProvider:
         content = message.get("content")
         if not isinstance(content, str):
             raise TypeError("Ollama response content is not a string.")
-        logger.debug("Ollama structured response content=%s", content)
-        return output_schema.model_validate_json(content)
+        done_reason = response_data.get("done_reason")
+        safe_done_reason = done_reason if isinstance(done_reason, str) else None
+        logger.debug(
+            "Ollama structured response received response_text_length=%d done_reason=%s",
+            len(content),
+            safe_done_reason,
+        )
+        try:
+            return output_schema.model_validate_json(content)
+        except ValidationError as error:
+            diagnostics = self._validation_diagnostics(
+                error,
+                done_reason=safe_done_reason,
+                response_text_length=len(content),
+            )
+            raise InvalidStructuredOutputError(
+                "Ollama returned output that does not match the requested schema. "
+                f"validation_errors={self._safe_validation_errors(error)} "
+                f"diagnostics={json.dumps(diagnostics, ensure_ascii=False)}",
+                diagnostics=diagnostics,
+            ) from error
 
     @staticmethod
     def _safe_validation_errors(error: ValidationError) -> str:
@@ -145,6 +164,35 @@ class OllamaLLMProvider:
             for detail in error.errors(include_url=False, include_input=False)
         ]
         return json.dumps(details, ensure_ascii=False)
+
+    @classmethod
+    def _validation_diagnostics(
+        cls,
+        error: ValidationError,
+        *,
+        done_reason: str | None,
+        response_text_length: int,
+    ) -> dict[str, object]:
+        validation_errors = [
+            {
+                "loc": list(detail["loc"]),
+                "type": detail["type"],
+                "msg": detail["msg"],
+            }
+            for detail in error.errors(include_url=False, include_input=False)
+        ]
+        incomplete_markers = ("eof", "end of input", "unterminated", "unexpected end")
+        response_appears_incomplete = any(
+            detail["type"] == "json_invalid"
+            and any(marker in str(detail["msg"]).casefold() for marker in incomplete_markers)
+            for detail in validation_errors
+        )
+        return {
+            "validation_errors": validation_errors,
+            "done_reason": done_reason,
+            "response_text_length": response_text_length,
+            "response_appears_incomplete": response_appears_incomplete,
+        }
 
     def _log_retry(self, attempt: int, total_attempts: int, error: Exception) -> None:
         logger.warning(

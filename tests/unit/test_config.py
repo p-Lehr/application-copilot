@@ -20,6 +20,7 @@ def test_settings_use_default_values(
     assert settings.ollama_model == "qwen3.5:4b"
     assert settings.ollama_embedding_model == "qwen3-embedding:0.6b"
     assert settings.ollama_temperature == 0.0
+    assert settings.ollama_num_predict == 4096
     assert settings.ollama_connect_timeout == 5.0
     assert settings.ollama_read_timeout == 180.0
     assert settings.ollama_max_retries == 2
@@ -36,6 +37,7 @@ def test_settings_can_be_overridden_by_environment(
     monkeypatch.setenv("OLLAMA_EMBEDDING_MODEL", "embedding-test")
     monkeypatch.setenv("OLLAMA_READ_TIMEOUT", "240")
     monkeypatch.setenv("OLLAMA_TEMPERATURE", "0.25")
+    monkeypatch.setenv("OLLAMA_NUM_PREDICT", "6144")
 
     settings = Settings()
 
@@ -44,6 +46,7 @@ def test_settings_can_be_overridden_by_environment(
     assert settings.ollama_embedding_model == "embedding-test"
     assert settings.ollama_read_timeout == 240.0
     assert settings.ollama_temperature == 0.25
+    assert settings.ollama_num_predict == 6144
 
 
 def test_invalid_timeout_is_rejected(

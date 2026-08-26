@@ -1,5 +1,6 @@
 from dataclasses import dataclass, field
 
+from application_agent.adapters.retrieval.limits import validate_top_k
 from application_agent.domain.models import CandidateProfile, EvidenceCandidate, JobRequirement
 from application_agent.ports import RetrievalProvider
 
@@ -40,8 +41,7 @@ class HybridEvidenceRetriever(RetrievalProvider):
         profile: CandidateProfile,
         top_k: int = 5,
     ) -> list[EvidenceCandidate]:
-        if not 1 <= top_k <= 5:
-            raise ValueError("top_k must be between 1 and 5")
+        validate_top_k(top_k)
 
         keyword_candidates = self._keyword_retriever.retrieve(
             requirement, profile, top_k=FUSION_CANDIDATE_LIMIT

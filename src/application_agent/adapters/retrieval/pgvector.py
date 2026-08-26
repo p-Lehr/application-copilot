@@ -6,6 +6,7 @@ from application_agent.adapters.persistence.models import (
     EvidenceEmbeddingModel,
     EvidenceItemModel,
 )
+from application_agent.adapters.retrieval.limits import validate_top_k
 from application_agent.domain.models import CandidateProfile, EvidenceCandidate, JobRequirement
 from application_agent.errors import DatabaseUnavailableError, PersistenceError
 from application_agent.ports import EmbeddingProvider, RetrievalProvider
@@ -31,8 +32,7 @@ class PgVectorEvidenceRetriever(RetrievalProvider):
         profile: CandidateProfile,
         top_k: int = 5,
     ) -> list[EvidenceCandidate]:
-        if not 1 <= top_k <= 5:
-            raise ValueError("top_k must be between 1 and 5")
+        validate_top_k(top_k)
 
         query_embedding = self._embedding_provider.embed(self._text_builder.build(requirement))
         distance = EvidenceEmbeddingModel.embedding.cosine_distance(query_embedding).label(

@@ -152,8 +152,8 @@ def test_duplicate_evidence_ids_are_returned_once() -> None:
     assert [candidate.evidence_id for candidate in result] == ["ev-duplicate"]
 
 
-def test_top_k_is_limited_to_five_and_rejects_invalid_values() -> None:
-    evidence = [make_evidence(f"ev-{number}", technologies=["Python"]) for number in range(7)]
+def test_top_k_accepts_ten_and_rejects_values_outside_bounds() -> None:
+    evidence = [make_evidence(f"ev-{number}", technologies=["Python"]) for number in range(11)]
     retriever = KeywordEvidenceRetriever()
 
     assert (
@@ -164,8 +164,17 @@ def test_top_k_is_limited_to_five_and_rejects_invalid_values() -> None:
         )
         == 5
     )
-    with pytest.raises(ValueError, match="top_k must be between 1 and 5"):
-        retriever.retrieve(make_requirement(), make_profile(evidence), top_k=6)
+    assert (
+        len(
+            retriever.retrieve(
+                make_requirement(technologies=["Python"]), make_profile(evidence), top_k=10
+            )
+        )
+        == 10
+    )
+    for invalid_top_k in (0, 11):
+        with pytest.raises(ValueError, match="top_k must be between 1 and 10"):
+            retriever.retrieve(make_requirement(), make_profile(evidence), top_k=invalid_top_k)
 
 
 def test_equal_scores_are_sorted_by_evidence_id() -> None:

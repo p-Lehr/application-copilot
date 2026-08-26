@@ -1,5 +1,6 @@
 """Deterministic keyword-based evidence retrieval baseline."""
 
+from application_agent.adapters.retrieval.limits import validate_top_k
 from application_agent.domain.models import (
     CandidateProfile,
     EvidenceCandidate,
@@ -23,8 +24,7 @@ class KeywordEvidenceRetriever:
         profile: CandidateProfile,
         top_k: int = 5,
     ) -> list[EvidenceCandidate]:
-        if not 1 <= top_k <= 5:
-            raise ValueError("top_k must be between 1 and 5")
+        validate_top_k(top_k)
 
         requirement_terms = {
             normalize_text(term)

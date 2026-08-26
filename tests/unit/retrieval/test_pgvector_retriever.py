@@ -104,14 +104,24 @@ def test_empty_result_is_returned_unchanged() -> None:
     assert retriever.retrieve(_requirement(), _profile()) == []
 
 
-@pytest.mark.parametrize("top_k", [0, 6])
+def test_top_k_ten_is_accepted() -> None:
+    provider = RecordingProvider()
+    retriever = PgVectorEvidenceRetriever(
+        provider, _factory([]), RequirementEmbeddingTextBuilder(), "model-a"
+    )
+
+    assert retriever.retrieve(_requirement(), _profile(), top_k=10) == []
+    assert len(provider.texts) == 1
+
+
+@pytest.mark.parametrize("top_k", [0, 11])
 def test_invalid_top_k_is_rejected_before_embedding(top_k: int) -> None:
     provider = RecordingProvider()
     retriever = PgVectorEvidenceRetriever(
         provider, _factory([]), RequirementEmbeddingTextBuilder(), "model-a"
     )
 
-    with pytest.raises(ValueError, match="between 1 and 5"):
+    with pytest.raises(ValueError, match="between 1 and 10"):
         retriever.retrieve(_requirement(), _profile(), top_k=top_k)
 
     assert provider.texts == []

@@ -116,11 +116,24 @@ def test_equal_scores_use_evidence_id_as_tie_break() -> None:
     ]
 
 
-@pytest.mark.parametrize("top_k", [0, 6])
+def test_top_k_ten_is_accepted_without_changing_fusion_candidate_limit() -> None:
+    retriever, keyword, vector = _hybrid(
+        [f"K{index}" for index in range(5)],
+        [f"V{index}" for index in range(5)],
+    )
+
+    result = retriever.retrieve(_requirement(), _profile(), top_k=10)
+
+    assert len(result) == 10
+    assert keyword.top_k_values == [5]
+    assert vector.top_k_values == [5]
+
+
+@pytest.mark.parametrize("top_k", [0, 11])
 def test_invalid_top_k_is_rejected_before_sub_retrievers(top_k: int) -> None:
     retriever, keyword, vector = _hybrid([], [])
 
-    with pytest.raises(ValueError, match="between 1 and 5"):
+    with pytest.raises(ValueError, match="between 1 and 10"):
         retriever.retrieve(_requirement(), _profile(), top_k=top_k)
 
     assert keyword.top_k_values == []

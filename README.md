@@ -329,7 +329,9 @@ The fusion is based on ranking positions instead.
 
 ## Retrieval Evaluation
 
-The retrieval strategies were compared using:
+### Historical Phase-14 Baseline
+
+The original retrieval comparison used:
 
 ```text
 20 manually labeled JobRequirements
@@ -344,7 +346,7 @@ The evaluation uses:
 - Mean Reciprocal Rank
 - Hit Rate@5
 
-Results:
+Historical results:
 
 | Retriever | Recall@5 | Precision@5 | MRR | Hit@5 |
 | --- | ---: | ---: | ---: | ---: |
@@ -352,11 +354,63 @@ Results:
 | Vector | 0.858 | 0.330 | 0.975 | 1.000 |
 | Hybrid | **0.925** | 0.360 | 0.908 | **1.000** |
 
-Hybrid retrieval was selected as the production default because candidate generation prioritizes recall.
+Hybrid retrieval was selected as the production default at that time because candidate generation prioritizes recall.
 
 Relevant evidence that is missed during retrieval cannot be recovered by downstream matching, while additional irrelevant candidates can still be rejected later by the evidence-matching and validation layers.
 
-This is a system-specific decision based on the current evaluation dataset. It is not intended as a general claim that hybrid retrieval is always superior.
+This was a system-specific decision based on the smaller Phase-14 dataset. It is not intended as a general claim that hybrid retrieval is always superior, and the results are not directly comparable with Retrieval Evaluation V2.
+
+### Phase-17 Retrieval Evaluation V2
+
+Phase 17.2 uses a broader Retrieval Ground Truth V2:
+
+- 50 independently and manually labeled retrieval cases
+- 41 positive cases with at least one relevant evidence item
+- independently labeled relevant evidence
+- permitted no-evidence cases
+- positive-only aggregation for Recall, Precision, Hit Rate, and Missed Evidence Rate
+
+Current Retrieval V2 baseline:
+
+| Retriever | Recall@5 | Precision@5 | MRR | Hit@5 | Recall@10 | Precision@10 | Hit@10 | Missed@10 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Keyword | 0.189 | 0.110 | 0.148 | 0.244 | 0.244 | 0.117 | 0.317 | 0.683 |
+| Vector | **0.474** | **0.190** | **0.506** | **0.659** | **0.742** | **0.159** | 0.927 | **0.073** |
+| Hybrid | 0.467 | 0.176 | 0.499 | 0.634 | 0.512 | 0.152 | 0.683 | 0.317 |
+
+Vector retrieval finds at least one relevant evidence item within the top 10 for 38 of 41 positive cases. Eleven of its 14 top-5 misses are recovered within the top 10. For many cases, ranking and candidate depth are therefore the larger issue rather than complete semantic failure.
+
+Only three positive Vector cases remain without relevant evidence at top 10 and are classified as candidate/representation problems:
+
+- `ret17_165`
+- `ret17_406`
+- `ret17_462`
+
+The main category findings are:
+
+- LANGUAGE: Vector Hit@10 1.000
+- TECHNOLOGY: Vector Recall@10 0.907 and Hit@10 1.000
+- RESPONSIBILITY: Vector Recall@10 0.731 and Hit@10 0.923
+- SOFT_SKILL: Vector Recall@10 0.542 and Hit@10 1.000
+- DOMAIN_KNOWLEDGE remains more difficult
+
+Cross-lingual retrieval is generally functional on the current dataset. Language mix is not established as the main cause of remaining errors because an isolated language A/B test has not yet been performed.
+
+### Evaluation-Only Weighted-RRF Experiment
+
+Phase 17.2 also compared Vector-only with weighted RRF variants using a candidate depth of 10 for both sources and `RRF_K = 60`:
+
+| Variant | Recall@5 | Precision@5 | MRR | Hit@5 | Recall@10 | Precision@10 | Hit@10 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Vector only | **0.474** | **0.190** | **0.506** | 0.659 | **0.742** | **0.159** | 0.927 |
+| Hybrid 1:1 | 0.459 | 0.171 | 0.497 | 0.634 | 0.703 | 0.149 | **0.951** |
+| Hybrid Vector:Keyword 2:1 | 0.465 | 0.176 | 0.472 | 0.659 | 0.742 | 0.159 | 0.927 |
+| Hybrid Vector:Keyword 3:1 | 0.465 | 0.176 | 0.474 | 0.659 | 0.742 | 0.159 | 0.927 |
+| Hybrid Vector:Keyword 4:1 | 0.465 | 0.176 | 0.476 | 0.659 | 0.742 | 0.159 | 0.927 |
+
+Vector-only is currently the strongest overall evaluated variant for Recall@5, Precision@5, and MRR. Hybrid 1:1 produces the highest Hit@10, but loses Recall and Precision. Ratios from 2:1 through 4:1 largely approach Vector-only without surpassing it.
+
+This experiment is evaluation-only. The production `HybridEvidenceRetriever` and its RRF behavior remain unchanged. There is currently no empirical reason to introduce a weighted-RRF variant in production; the final production retriever decision is deferred until Matching Evaluation measures the downstream effects.
 
 ---
 
@@ -860,6 +914,16 @@ The current Requirement Parser evaluation uses:
 - hallucination tracking,
 - parse-success tracking.
 
+The completed Retrieval Evaluation V2 additionally uses:
+
+- 50 manually labeled retrieval cases, including 41 positive cases,
+- Recall, Precision, Hit Rate, and Missed Evidence Rate at k=5 and k=10,
+- MRR,
+- positive-only aggregation,
+- category-level diagnostics,
+- ranking-vs.-representation miss analysis,
+- evaluation-only weighted-RRF comparisons.
+
 Evaluation data is treated as a development benchmark after prompt and architecture tuning. A fresh unseen holdout set should be created before making a final generalization claim about parser quality.
 
 ### Container Smoke Tests
@@ -931,7 +995,7 @@ Completed areas include:
 - exact vector retrieval
 - hybrid retrieval
 - retrieval evaluation
-- production selection of Hybrid Retrieval
+- current production default `HybridEvidenceRetriever` retained pending Matching Evaluation
 - Dockerfile for the FastAPI application
 - non-root container execution
 - Docker Compose service orchestration
@@ -953,8 +1017,14 @@ Completed areas include:
 - recall-oriented source selection with deterministic source provenance
 - batched atomic requirement extraction with configurable batch size
 - completed 21-case Requirement Extraction baseline for Phase 17
+- Phase-17 Retrieval Ground Truth V2 with 50 manually labeled cases
+- Recall, Precision, MRR, Hit Rate, and Missed Evidence Rate at k=5 and k=10
+- positive-only retrieval aggregation and category analysis
+- ranking-vs.-representation miss analysis
+- evaluation-only Weighted-RRF experiment for 1:1, 2:1, 3:1, and 4:1
+- completed Phase 17.2 Retrieval Evaluation
 
-Phase 17 is currently in progress. The Requirement Extraction evaluation block is complete; Retrieval, Matching, and full-system evaluation remain to be completed.
+Phase 17 is currently in progress. Requirement Extraction and Retrieval Evaluation are complete. Phase 17.3 Matching Evaluation is next, followed by full-system/recommendation evaluation and the remaining system metrics.
 
 ---
 
@@ -1013,6 +1083,13 @@ Completed:
 - Stage-1 source-recall optimization
 - Stage-2 atomization comparison
 - final 21-case Requirement Extraction baseline
+- Retrieval Ground Truth V2 with 50 manually labeled cases
+- Retrieval Evaluation V2
+- Recall, Precision, and Hit Rate at k=5 and k=10
+- Missed Evidence Rate
+- positive-only aggregation and category analysis
+- ranking-vs.-representation miss analysis
+- evaluation-only Weighted-RRF experiment for 1:1, 2:1, 3:1, and 4:1
 
 Current final Requirement Extraction baseline:
 
@@ -1024,13 +1101,13 @@ Source Recall: 0.985
 Parse Success: 21 / 21
 ```
 
-Still to complete in Phase 17:
+Next in Phase 17.3:
 
-- Retrieval evaluation review/extension
-- Correct Evidence Rate
-- Missed Evidence Rate
 - Matching Status Accuracy
 - Unsupported Match Rate
+
+Still to complete afterward:
+
 - Recommendation Accuracy
 - Hard-Blocker Detection
 - Unsupported Claim Rate
@@ -1093,7 +1170,15 @@ The current evaluation intentionally records remaining weaknesses instead of hid
 
 ### Retrieval and Downstream Evaluation
 
-- The existing retrieval benchmark from Phase 14 covers 20 manually labeled requirements and already measures Recall@5, Precision@5, MRR, and Hit@5. Phase 17 still needs to connect this to the broader system-evaluation goals, especially Correct Evidence Rate and Missed Evidence Rate.
+- The historical Phase-14 benchmark contains 20 manually labeled requirements, was substantially easier, and is not directly comparable with Retrieval Evaluation V2.
+- Retrieval V2 contains 50 cases across broader requirement categories, including 41 positive cases.
+- Vector top-5 Recall remains limited at 0.474. At top 10 it improves substantially to Recall 0.742 and Hit Rate 0.927, indicating that many remaining failures are ranking problems.
+- Three positive Vector cases still contain no relevant evidence at top 10 and remain candidate/representation problems.
+- Abstract DOMAIN_KNOWLEDGE, RESPONSIBILITY, and SOFT_SKILL requirements remain more difficult than concrete technologies, languages, or degrees.
+- Weighted RRF does not currently provide an unambiguous overall quality improvement.
+- The production default remains `HybridEvidenceRetriever`. No switch has been made because the downstream effect must first be measured through Matching Evaluation.
+- Cross-lingual influence has not yet been evaluated through an isolated A/B test.
+- The 50 cases remain a relatively small diagnostic development dataset. Generalization should later be checked against unseen holdout data.
 - Matching quality has not yet been objectively measured at the same system-evaluation level. Status Accuracy and Unsupported Match Rate remain open Phase-17 metrics.
 - Recommendation accuracy, hard-blocker detection, unsupported-claim rate, schema-validation rate, runtime, and model-call counts remain open.
 
@@ -1141,7 +1226,7 @@ Core application logic should not depend directly on:
 
 More complex components are only adopted when they provide measurable value.
 
-Hybrid retrieval, for example, was selected only after comparison with the original keyword baseline and the standalone vector implementation.
+The production Hybrid retriever was originally selected after the Phase-14 comparison. Phase-17 Retrieval V2 now favors Vector-only overall, but a production change is deliberately deferred until downstream Matching Evaluation is available.
 
 ---
 
@@ -1190,10 +1275,20 @@ Automatic evidence indexing:
 Disabled
 ```
 
+Phase-17 evaluation finding:
+
+```text
+Vector-only currently provides the strongest overall retrieval quality on
+Retrieval Ground Truth V2, especially at candidate depth 10.
+
+No production switch has been made. The decision is deferred until
+Matching Evaluation.
+```
+
 ---
 
 ## Development Status
 
 This project is actively under development.
 
-The current implementation establishes the core AI application, retrieval/persistence architecture, a reproducible Docker Compose runtime, automated GitHub Actions CI, and the first completed block of Phase-17 system evaluation. Requirement Extraction is now frozen at the two-stage batched baseline; the next work continues Phase 17 with Retrieval, Matching, and full-system evaluation before moving to observability and later platform engineering.
+The current implementation establishes the core AI application, retrieval/persistence architecture, a reproducible Docker Compose runtime, automated GitHub Actions CI, and the first two completed blocks of Phase-17 system evaluation. Requirement Parser V2 is frozen, Phase 17.1 Requirement Extraction Evaluation is complete, and Phase 17.2 Retrieval Evaluation is complete. The next step is Phase 17.3 Matching Evaluation, followed by full-system evaluation. Observability follows only after those evaluation blocks.

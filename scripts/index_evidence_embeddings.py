@@ -1,5 +1,6 @@
 """Index all persisted evidence for the configured local candidate profile."""
 
+import traceback
 from pathlib import Path
 
 from application_agent.adapters.embedding import OllamaEmbeddingProvider
@@ -41,6 +42,9 @@ def main() -> int:
         result = use_case.index_profile(profile)
     except PersistenceError as error:
         print(f"success: false ({type(error).__name__})")
+        print(f"message: {error}")
+        print(f"cause: {error.__cause__!r}")
+        traceback.print_exc()
         return 1
     finally:
         engine.dispose()

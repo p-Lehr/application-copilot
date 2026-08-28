@@ -1,6 +1,7 @@
 from types import TracebackType
 from typing import cast
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 from sqlalchemy.exc import SQLAlchemyError
@@ -39,15 +40,24 @@ class FakeEngine:
         return self.connection
 
 
-def test_ready_executes_database_check(client: TestClient) -> None:
+def test_ready_executes_database_check(
+    client: TestClient, caplog: pytest.LogCaptureFixture
+) -> None:
     engine = FakeEngine()
     app.dependency_overrides[get_database_engine] = lambda: cast(Engine, engine)
 
-    response = client.get("/ready")
+    with caplog.at_level("INFO"):
+        response = client.get("/ready")
 
     assert response.status_code == 200
     assert response.json() == {"status": "ready"}
     assert engine.connection.executed
+    events = [record.msg for record in caplog.records if isinstance(record.msg, dict)]
+    assert not any(
+        event.get("http_path") == "/ready"
+        and event.get("event") in {"http.request.started", "http.request.completed"}
+        for event in events
+    )
 
 
 def test_ready_returns_503_when_database_check_fails(client: TestClient) -> None:

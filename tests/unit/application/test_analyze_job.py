@@ -2,6 +2,8 @@ from copy import deepcopy
 from typing import Any, cast
 
 import pytest
+import structlog
+from prometheus_client import REGISTRY
 
 from application_agent.application import AnalyzeJobUseCase
 from application_agent.application.analyze_job import POSITIONING_STRATEGY_PENDING
@@ -29,6 +31,13 @@ from application_agent.errors import (
     FitScoringValidationError,
     NoRequirementsExtractedError,
     RejectedClaimError,
+)
+from application_agent.observability import (
+    bind_context,
+    clear_context,
+    record_embedding_call,
+    record_model_call,
+    record_retry,
 )
 
 
@@ -257,13 +266,16 @@ def test_rejected_claim_aborts_before_scoring_and_names_requirement() -> None:
     assert scorer.received is None
 
 
-def test_human_review_copies_match_and_reaches_recommendation() -> None:
+def test_human_review_copies_match_and_reaches_recommendation(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     case, _, matcher, scorer, blockers, recommendation = use_case(
         ParserStub(job(requirement("req-review"))),
         validator=ValidatorStub(ClaimValidationResult.HUMAN_REVIEW_REQUIRED),
     )
 
-    report = case.analyze(job_text="Job", profile=profile())
+    with caplog.at_level("INFO"):
+        report = case.analyze(job_text="Job", profile=profile())
 
     assert matcher.results[0].human_review_required is False
     assert scorer.received is not None and scorer.received[0].human_review_required is True
@@ -272,6 +284,17 @@ def test_human_review_copies_match_and_reaches_recommendation() -> None:
     assert recommendation.matches[0].human_review_required is True
     assert report.recommendation is Recommendation.CONSIDER
     assert report.metadata["human_review_required"] is True
+    events = [record.msg for record in caplog.records if isinstance(record.msg, dict)]
+    completed = next(event for event in events if event.get("event") == "analyze.completed")
+    assert completed["human_review_count"] == 1
+    assert completed["human_review_categories"] == ["TECHNOLOGY"]
+    assert completed["total_score"] == 80
+    assert completed["recommendation"] == "CONSIDER"
+    assert completed["technical_score"] == 80
+    assert completed["experience_score"] == 0
+    assert completed["responsibility_score"] == 0
+    assert completed["preference_score"] == 0
+    assert completed["constraint_score"] == 0
 
 
 def test_empty_requirements_abort_workflow() -> None:
@@ -329,3 +352,99 @@ def test_component_exceptions_are_propagated(stage: str, error: Exception) -> No
 
     with pytest.raises(type(error), match=str(error)):
         case.analyze(job_text="Job", profile=profile())
+
+
+def test_job_id_context_covers_components_and_is_cleaned_after_success(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    observed_contexts: list[dict[str, object]] = []
+
+    class ContextParser(ParserStub):
+        def parse(self, job_text: str, *, job_id: str, source: str) -> JobAdvertisement:
+            observed_contexts.append(structlog.contextvars.get_contextvars())
+            record_model_call()
+            record_model_call()
+            return super().parse(job_text, job_id=job_id, source=source)
+
+    class ContextRetrieval(RetrievalSpy):
+        def retrieve(
+            self, requirement: JobRequirement, profile: CandidateProfile, top_k: int = 5
+        ) -> list[EvidenceCandidate]:
+            observed_contexts.append(structlog.contextvars.get_contextvars())
+            record_embedding_call()
+            record_retry()
+            return super().retrieve(requirement, profile, top_k)
+
+    class ContextMatcher(MatcherStub):
+        def match(
+            self,
+            requirement: JobRequirement,
+            candidates: list[EvidenceCandidate],
+            profile: CandidateProfile,
+        ) -> RequirementMatch:
+            observed_contexts.append(structlog.contextvars.get_contextvars())
+            return super().match(requirement, candidates, profile)
+
+    bind_context(request_id="request-kept")
+    try:
+        case, *_ = use_case(
+            ContextParser(job(requirement("req"))),
+            retrieval=ContextRetrieval(),
+            matcher=ContextMatcher(),
+        )
+        with caplog.at_level("INFO"):
+            case.analyze(job_text="sensitive job text", profile=profile(), job_id="correlated-job")
+
+        assert observed_contexts
+        assert all(context["job_id"] == "correlated-job" for context in observed_contexts)
+        assert all(context["request_id"] == "request-kept" for context in observed_contexts)
+        current = structlog.contextvars.get_contextvars()
+        assert "job_id" not in current
+        assert current["request_id"] == "request-kept"
+        events = [record.msg for record in caplog.records if isinstance(record.msg, dict)]
+        lifecycle = [
+            event for event in events if str(event.get("event", "")).startswith("analyze.")
+        ]
+        assert [event["event"] for event in lifecycle] == ["analyze.started", "analyze.completed"]
+        assert all(event["job_id"] == "correlated-job" for event in lifecycle)
+        assert lifecycle[-1]["duration_ms"] >= 0
+        assert lifecycle[-1]["model_call_count"] == 2
+        assert lifecycle[-1]["embedding_call_count"] == 1
+        assert lifecycle[-1]["retry_count"] == 1
+        assert lifecycle[-1]["total_score"] == 80
+        assert lifecycle[-1]["recommendation"] == "APPLY"
+        assert "sensitive job text" not in str(events)
+    finally:
+        clear_context()
+
+
+def test_job_id_context_is_cleaned_and_failed_event_is_correlated(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    case, *_ = use_case(ParserStub(job(), error=RuntimeError("safe failure")))
+
+    total_before = REGISTRY.get_sample_value("application_analysis_total") or 0.0
+    failures_before = REGISTRY.get_sample_value("application_analysis_failures_total") or 0.0
+    histogram_before = (
+        REGISTRY.get_sample_value(
+            "application_analysis_duration_seconds_count", {"status": "failure"}
+        )
+        or 0.0
+    )
+    with caplog.at_level("INFO"), pytest.raises(RuntimeError):
+        case.analyze(job_text="private body", profile=profile(), job_id="failed-job")
+
+    assert "job_id" not in structlog.contextvars.get_contextvars()
+    events = [record.msg for record in caplog.records if isinstance(record.msg, dict)]
+    failed = next(event for event in events if event.get("event") == "analyze.failed")
+    assert failed["job_id"] == "failed-job"
+    assert failed["duration_ms"] >= 0
+    assert "private body" not in str(events)
+    assert REGISTRY.get_sample_value("application_analysis_total") == total_before + 1
+    assert REGISTRY.get_sample_value("application_analysis_failures_total") == failures_before + 1
+    assert (
+        REGISTRY.get_sample_value(
+            "application_analysis_duration_seconds_count", {"status": "failure"}
+        )
+        == histogram_before + 1
+    )

@@ -1,0 +1,121 @@
+{
+  "annotations": {"list": []},
+  "editable": false,
+  "graphTooltip": 1,
+  "panels": [
+    {
+      "datasource": {"type": "prometheus", "uid": "application-agent-prometheus"},
+      "fieldConfig": {"defaults": {"unit": "short"}, "overrides": []},
+      "gridPos": {"h": 4, "w": 6, "x": 0, "y": 0},
+      "id": 1,
+      "options": {"colorMode": "value", "graphMode": "area", "justifyMode": "auto", "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}, "textMode": "auto", "wideLayout": true},
+      "targets": [{"datasource": {"type": "prometheus", "uid": "application-agent-prometheus"}, "expr": "sum(application_analysis_total)", "instant": true, "legendFormat": "Analyses", "refId": "A"}],
+      "title": "Analysen gesamt",
+      "type": "stat"
+    },
+    {
+      "datasource": {"type": "prometheus", "uid": "application-agent-prometheus"},
+      "fieldConfig": {"defaults": {"color": {"mode": "fixedColor", "fixedColor": "red"}, "unit": "short"}, "overrides": []},
+      "gridPos": {"h": 4, "w": 6, "x": 6, "y": 0},
+      "id": 2,
+      "options": {"colorMode": "value", "graphMode": "area", "justifyMode": "auto", "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}, "textMode": "auto", "wideLayout": true},
+      "targets": [{"datasource": {"type": "prometheus", "uid": "application-agent-prometheus"}, "expr": "sum(application_analysis_failures_total)", "instant": true, "legendFormat": "Failures", "refId": "A"}],
+      "title": "Fehlgeschlagene Analysen",
+      "type": "stat"
+    },
+    {
+      "datasource": {"type": "prometheus", "uid": "application-agent-prometheus"},
+      "fieldConfig": {"defaults": {"unit": "short"}, "overrides": []},
+      "gridPos": {"h": 4, "w": 6, "x": 12, "y": 0},
+      "id": 3,
+      "options": {"colorMode": "value", "graphMode": "area", "justifyMode": "auto", "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}, "textMode": "auto", "wideLayout": true},
+      "targets": [{"datasource": {"type": "prometheus", "uid": "application-agent-prometheus"}, "expr": "sum(application_llm_requests_total)", "instant": true, "legendFormat": "Requests", "refId": "A"}],
+      "title": "LLM Requests",
+      "type": "stat"
+    },
+    {
+      "datasource": {"type": "prometheus", "uid": "application-agent-prometheus"},
+      "fieldConfig": {"defaults": {"color": {"mode": "fixedColor", "fixedColor": "orange"}, "unit": "short"}, "overrides": []},
+      "gridPos": {"h": 4, "w": 6, "x": 18, "y": 0},
+      "id": 4,
+      "options": {"colorMode": "value", "graphMode": "area", "justifyMode": "auto", "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}, "textMode": "auto", "wideLayout": true},
+      "targets": [{"datasource": {"type": "prometheus", "uid": "application-agent-prometheus"}, "expr": "sum(application_llm_retries_total)", "instant": true, "legendFormat": "Retries", "refId": "A"}],
+      "title": "LLM Retries",
+      "type": "stat"
+    },
+    {
+      "datasource": {"type": "prometheus", "uid": "application-agent-prometheus"},
+      "fieldConfig": {"defaults": {"unit": "s"}, "overrides": []},
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 4},
+      "id": 5,
+      "options": {"legend": {"calcs": ["lastNotNull"], "displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi", "sort": "none"}},
+      "targets": [
+        {"expr": "sum(increase(application_analysis_duration_seconds_sum[$__range])) / clamp_min(sum(increase(application_analysis_duration_seconds_count[$__range])), 1)", "legendFormat": "Durchschnitt", "refId": "A"},
+        {"expr": "histogram_quantile(0.95, sum by (le) (increase(application_analysis_duration_seconds_bucket[$__range])))", "legendFormat": "p95", "refId": "B"}
+      ],
+      "title": "Analyse-Latenz",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {"type": "prometheus", "uid": "application-agent-prometheus"},
+      "fieldConfig": {"defaults": {"unit": "s"}, "overrides": []},
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 4},
+      "id": 6,
+      "options": {"legend": {"calcs": ["lastNotNull"], "displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi", "sort": "none"}},
+      "targets": [
+        {"expr": "sum(increase(application_llm_request_duration_seconds_sum[$__range])) / clamp_min(sum(increase(application_llm_request_duration_seconds_count[$__range])), 1)", "legendFormat": "Durchschnitt", "refId": "A"},
+        {"expr": "histogram_quantile(0.95, sum by (le) (increase(application_llm_request_duration_seconds_bucket[$__range])))", "legendFormat": "p95", "refId": "B"}
+      ],
+      "title": "LLM-Latenz",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {"type": "prometheus", "uid": "application-agent-prometheus"},
+      "fieldConfig": {"defaults": {"unit": "s"}, "overrides": []},
+      "gridPos": {"h": 8, "w": 8, "x": 0, "y": 12},
+      "id": 7,
+      "options": {"legend": {"calcs": ["lastNotNull"], "displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi", "sort": "none"}},
+      "targets": [
+        {"expr": "sum(increase(application_embedding_request_duration_seconds_sum[$__range])) / clamp_min(sum(increase(application_embedding_request_duration_seconds_count[$__range])), 1)", "legendFormat": "Durchschnitt", "refId": "A"},
+        {"expr": "histogram_quantile(0.95, sum by (le) (increase(application_embedding_request_duration_seconds_bucket[$__range])))", "legendFormat": "p95", "refId": "B"}
+      ],
+      "title": "Embedding-Latenz",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {"type": "prometheus", "uid": "application-agent-prometheus"},
+      "fieldConfig": {"defaults": {"unit": "s"}, "overrides": []},
+      "gridPos": {"h": 8, "w": 8, "x": 8, "y": 12},
+      "id": 8,
+      "options": {"legend": {"calcs": ["lastNotNull"], "displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi", "sort": "none"}},
+      "targets": [
+        {"expr": "sum(increase(application_retrieval_duration_seconds_sum[$__range])) / clamp_min(sum(increase(application_retrieval_duration_seconds_count[$__range])), 1)", "legendFormat": "Durchschnitt", "refId": "A"},
+        {"expr": "histogram_quantile(0.95, sum by (le) (increase(application_retrieval_duration_seconds_bucket[$__range])))", "legendFormat": "p95", "refId": "B"}
+      ],
+      "title": "Retrieval-Latenz",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {"type": "prometheus", "uid": "application-agent-prometheus"},
+      "fieldConfig": {"defaults": {"unit": "s"}, "overrides": []},
+      "gridPos": {"h": 8, "w": 8, "x": 16, "y": 12},
+      "id": 9,
+      "options": {"legend": {"calcs": ["lastNotNull"], "displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi", "sort": "none"}},
+      "targets": [
+        {"expr": "sum(increase(application_persistence_duration_seconds_sum[$__range])) / clamp_min(sum(increase(application_persistence_duration_seconds_count[$__range])), 1)", "legendFormat": "Durchschnitt", "refId": "A"},
+        {"expr": "histogram_quantile(0.95, sum by (le, operation) (increase(application_persistence_duration_seconds_bucket[$__range])))", "legendFormat": "p95 {{operation}}", "refId": "B"}
+      ],
+      "title": "Persistence-Latenz",
+      "type": "timeseries"
+    }
+  ],
+  "refresh": "15s",
+  "schemaVersion": 42,
+  "tags": ["application-agent", "prometheus"],
+  "templating": {"list": []},
+  "time": {"from": "now-6h", "to": "now"},
+  "timezone": "browser",
+  "title": "Application Agent - Overview",
+  "uid": "application-agent-overview",
+  "version": 1
+}

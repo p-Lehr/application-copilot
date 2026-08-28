@@ -1,6 +1,7 @@
 """Two-stage, batched application service for job requirement extraction."""
 
 from collections.abc import Iterable
+from time import perf_counter
 from typing import Annotated
 
 from pydantic import BaseModel, Field, StringConstraints, ValidationError
@@ -9,6 +10,7 @@ from application_agent.domain.enums import RequirementCategory, RequirementOblig
 from application_agent.domain.models import JobAdvertisement, JobRequirement
 from application_agent.domain.models.types import Ratio, YearsExperience
 from application_agent.errors import InvalidStructuredOutputError, NoRequirementsExtractedError
+from application_agent.observability import bound_context, get_logger
 from application_agent.ports.llm_provider import LLMProvider
 from application_agent.prompts.atomic_requirement_extraction import (
     ATOMIC_REQUIREMENT_EXTRACTION_SYSTEM_PROMPT,
@@ -29,6 +31,7 @@ NonEmptyStr = Annotated[str, StringConstraints(strip_whitespace=True, min_length
 
 PARSER_STRATEGY = "two-stage-batched-v1"
 DEFAULT_BATCH_SIZE = 5
+logger = get_logger(__name__)
 
 IMPORTANCE_BY_OBLIGATION: dict[RequirementObligation, float] = {
     RequirementObligation.MUST: 1.0,
@@ -132,6 +135,28 @@ class RequirementParser:
         if not job_text.strip():
             raise ValueError("job_text must not be empty")
 
+        started_at = perf_counter()
+        with bound_context(job_id=job_id):
+            logger.info("requirement_parser.started", parser_strategy=PARSER_STRATEGY)
+            try:
+                result = self._parse(job_text, job_id=job_id, source=source)
+            except Exception as error:
+                logger.error(
+                    "requirement_parser.failed",
+                    parser_strategy=PARSER_STRATEGY,
+                    error_type=type(error).__name__,
+                    duration_ms=round((perf_counter() - started_at) * 1000, 3),
+                )
+                raise
+            logger.info(
+                "requirement_parser.completed",
+                parser_strategy=PARSER_STRATEGY,
+                requirement_count=len(result.parsed_requirements),
+                duration_ms=round((perf_counter() - started_at) * 1000, 3),
+            )
+            return result
+
+    def _parse(self, job_text: str, *, job_id: str, source: str) -> JobAdvertisement:
         segments = segment_job_text(job_text)
         segments_by_id = {segment.segment_id: segment for segment in segments}
         try:

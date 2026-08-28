@@ -1,4 +1,5 @@
 import pytest
+from prometheus_client import REGISTRY
 
 from application_agent.adapters.retrieval import HybridEvidenceRetriever
 from application_agent.adapters.retrieval.hybrid import RRF_K, RRF_SCORE_SCALE
@@ -146,7 +147,28 @@ def test_sub_retriever_error_is_not_swallowed() -> None:
     vector = StubRetriever([], source="vector", error=error)
     retriever: RetrievalProvider = HybridEvidenceRetriever(keyword, vector)
 
+    labels = {"retriever": "hybrid"}
+    requests_before = REGISTRY.get_sample_value("application_retrieval_requests_total", labels) or 0
+    failures_before = REGISTRY.get_sample_value("application_retrieval_failures_total", labels) or 0
+    histogram_before = (
+        REGISTRY.get_sample_value(
+            "application_retrieval_duration_seconds_count", {**labels, "status": "failure"}
+        )
+        or 0
+    )
     with pytest.raises(RuntimeError, match="vector failed") as error_info:
         retriever.retrieve(_requirement(), _profile())
 
     assert error_info.value is error
+    assert REGISTRY.get_sample_value("application_retrieval_requests_total", labels) == (
+        requests_before + 1
+    )
+    assert REGISTRY.get_sample_value("application_retrieval_failures_total", labels) == (
+        failures_before + 1
+    )
+    assert (
+        REGISTRY.get_sample_value(
+            "application_retrieval_duration_seconds_count", {**labels, "status": "failure"}
+        )
+        == histogram_before + 1
+    )

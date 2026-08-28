@@ -16,6 +16,7 @@ from application_agent.api.schemas.analysis import (
 from application_agent.application import AnalyzeAndPersistJobUseCase
 from application_agent.domain.models import CandidateProfile
 from application_agent.errors import ResourceNotFoundError
+from application_agent.observability import bind_context
 from application_agent.ports import AnalysisRepository
 
 router = APIRouter(prefix="/api/v1/analyses", tags=["Analyses"])
@@ -30,12 +31,14 @@ def create_analysis(
     ],
     profile: Annotated[CandidateProfile, Depends(get_candidate_profile)],
 ) -> AnalysisResponse:
+    bind_context(job_id=request.job_id)
     result = use_case.analyze(
         job_text=request.job_text,
         profile=profile,
         job_id=request.job_id,
         source="api",
     )
+    bind_context(analysis_id=result.analysis_id)
     return AnalysisResponse(
         analysis_id=result.analysis_id,
         job_id=result.report.job.job_id,
@@ -49,9 +52,11 @@ def get_analysis(
     analysis_id: str,
     repository: Annotated[AnalysisRepository, Depends(get_analysis_repository)],
 ) -> StoredAnalysisResponse:
+    bind_context(analysis_id=analysis_id)
     analysis = repository.get_by_analysis_id(analysis_id)
     if analysis is None:
         raise ResourceNotFoundError(f"Unknown analysis {analysis_id}")
+    bind_context(job_id=analysis.job_id)
     return StoredAnalysisResponse(
         analysis_id=analysis.analysis_id,
         job_id=analysis.job_id,

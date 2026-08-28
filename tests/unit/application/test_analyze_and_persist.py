@@ -2,6 +2,7 @@ from typing import cast
 from uuid import UUID
 
 import pytest
+from prometheus_client import REGISTRY
 
 from application_agent.application import AnalyzeAndPersistJobUseCase, AnalyzeJobUseCase
 from application_agent.domain.enums import Recommendation
@@ -138,6 +139,32 @@ def test_persistence_error_is_not_swallowed() -> None:
         FakeAnalysisRepository(events),
     )
 
+    labels = {"operation": "profile.save"}
+    operations_before = (
+        REGISTRY.get_sample_value("application_persistence_operations_total", labels) or 0.0
+    )
+    failures_before = (
+        REGISTRY.get_sample_value("application_persistence_failures_total", labels) or 0.0
+    )
+    histogram_before = (
+        REGISTRY.get_sample_value(
+            "application_persistence_duration_seconds_count",
+            {**labels, "status": "failure"},
+        )
+        or 0.0
+    )
     with pytest.raises(PersistenceError, match="write failed"):
         use_case.analyze(job_text="Job text", profile=profile())
     assert events == ["core", "profile"]
+    assert REGISTRY.get_sample_value("application_persistence_operations_total", labels) == (
+        operations_before + 1
+    )
+    assert REGISTRY.get_sample_value("application_persistence_failures_total", labels) == (
+        failures_before + 1
+    )
+    assert (
+        REGISTRY.get_sample_value(
+            "application_persistence_duration_seconds_count", {**labels, "status": "failure"}
+        )
+        == histogram_before + 1
+    )

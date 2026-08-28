@@ -1,5 +1,7 @@
 """End-to-end orchestration of the existing core analysis services."""
 
+from time import perf_counter
+
 from application_agent.claim_validator import ClaimValidator
 from application_agent.domain.enums import ClaimValidationResult
 from application_agent.domain.models import (
@@ -11,6 +13,12 @@ from application_agent.domain.models import (
 from application_agent.errors import NoRequirementsExtractedError, RejectedClaimError
 from application_agent.evidence_matcher import EvidenceMatcher
 from application_agent.hard_blockers import HardBlockerEvaluator
+from application_agent.metrics import (
+    ANALYSIS_DURATION_SECONDS,
+    ANALYSIS_FAILURES_TOTAL,
+    ANALYSIS_TOTAL,
+)
+from application_agent.observability import analysis_observation_scope, bound_context, get_logger
 from application_agent.ports import RetrievalProvider
 from application_agent.recommendation_service import RecommendationService
 from application_agent.requirement_parser import RequirementParser
@@ -19,6 +27,7 @@ from application_agent.scoring import FitScorer
 POSITIONING_STRATEGY_PENDING = (
     "Positionierungsstrategie noch nicht erzeugt; sie ist nicht Bestandteil des Core-Workflows."
 )
+logger = get_logger(__name__)
 
 
 class AnalyzeJobUseCase:
@@ -49,6 +58,69 @@ class AnalyzeJobUseCase:
         profile: CandidateProfile,
         job_id: str = "parsed_job",
         source: str = "provided_text",
+    ) -> JobFitReport:
+        started_at = perf_counter()
+        ANALYSIS_TOTAL.inc()
+        with bound_context(job_id=job_id), analysis_observation_scope() as observation:
+            logger.info("analyze.started", source=source)
+            try:
+                report = self._analyze(
+                    job_text=job_text,
+                    profile=profile,
+                    job_id=job_id,
+                    source=source,
+                )
+            except Exception as error:
+                duration_seconds = perf_counter() - started_at
+                ANALYSIS_FAILURES_TOTAL.inc()
+                ANALYSIS_DURATION_SECONDS.labels(status="failure").observe(duration_seconds)
+                logger.error(
+                    "analyze.failed",
+                    error_type=type(error).__name__,
+                    duration_ms=round(duration_seconds * 1000, 3),
+                )
+                raise
+            duration_seconds = perf_counter() - started_at
+            ANALYSIS_DURATION_SECONDS.labels(status="success").observe(duration_seconds)
+            logger.info(
+                "analyze.completed",
+                status="succeeded",
+                duration_ms=round(duration_seconds * 1000, 3),
+                model_call_count=observation.model_call_count,
+                embedding_call_count=observation.embedding_call_count,
+                retry_count=observation.retry_count,
+                total_score=report.fit_score.total_score,
+                recommendation=report.recommendation.value,
+                technical_score=report.fit_score.technical_score,
+                experience_score=report.fit_score.experience_score,
+                responsibility_score=report.fit_score.responsibility_score,
+                preference_score=report.fit_score.preference_score,
+                constraint_score=report.fit_score.constraint_score,
+                human_review_count=sum(match.human_review_required for match in report.matches),
+                human_review_categories=self._human_review_categories(report),
+            )
+            return report
+
+    @staticmethod
+    def _human_review_categories(report: JobFitReport) -> list[str]:
+        reviewed_requirement_ids = {
+            match.requirement_id for match in report.matches if match.human_review_required
+        }
+        return sorted(
+            {
+                requirement.category.value
+                for requirement in report.job.parsed_requirements
+                if requirement.requirement_id in reviewed_requirement_ids
+            }
+        )
+
+    def _analyze(
+        self,
+        *,
+        job_text: str,
+        profile: CandidateProfile,
+        job_id: str,
+        source: str,
     ) -> JobFitReport:
         job = self._requirement_parser.parse(job_text, job_id=job_id, source=source)
         if not job.parsed_requirements:

@@ -1,5 +1,3 @@
-import logging
-
 from fastapi import FastAPI, Request, status
 from fastapi.responses import JSONResponse
 
@@ -17,8 +15,9 @@ from application_agent.errors import (
     RejectedClaimError,
     ResourceNotFoundError,
 )
+from application_agent.observability import get_logger
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 
 def _error_response(
@@ -38,9 +37,9 @@ def _error_response(
 
 def _log_error(request: Request, exc: Exception) -> None:
     logger.warning(
-        "API request failed path=%s error_type=%s",
-        request.url.path,
-        type(exc).__name__,
+        "http.request.handled_error",
+        http_path=request.url.path,
+        error_type=type(exc).__name__,
     )
 
 
@@ -148,9 +147,9 @@ async def handle_unexpected_error(
     exc: Exception,
 ) -> JSONResponse:
     logger.error(
-        "Unhandled API error path=%s error_type=%s",
-        request.url.path,
-        type(exc).__name__,
+        "http.request.unhandled_error",
+        http_path=request.url.path,
+        error_type=type(exc).__name__,
     )
     return _error_response(
         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,

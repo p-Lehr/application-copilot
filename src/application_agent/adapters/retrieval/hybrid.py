@@ -1,12 +1,20 @@
 from dataclasses import dataclass, field
+from time import perf_counter
 
 from application_agent.adapters.retrieval.limits import validate_top_k
 from application_agent.domain.models import CandidateProfile, EvidenceCandidate, JobRequirement
+from application_agent.metrics import (
+    RETRIEVAL_DURATION_SECONDS,
+    RETRIEVAL_FAILURES_TOTAL,
+    RETRIEVAL_REQUESTS_TOTAL,
+)
+from application_agent.observability import get_logger
 from application_agent.ports import RetrievalProvider
 
 RRF_K = 60
 RRF_SCORE_SCALE = 1_000_000
 FUSION_CANDIDATE_LIMIT = 5
+logger = get_logger(__name__)
 
 
 @dataclass(slots=True)
@@ -41,20 +49,48 @@ class HybridEvidenceRetriever(RetrievalProvider):
         profile: CandidateProfile,
         top_k: int = 5,
     ) -> list[EvidenceCandidate]:
-        validate_top_k(top_k)
-
-        keyword_candidates = self._keyword_retriever.retrieve(
-            requirement, profile, top_k=FUSION_CANDIDATE_LIMIT
+        started_at = perf_counter()
+        RETRIEVAL_REQUESTS_TOTAL.labels(retriever="hybrid").inc()
+        try:
+            validate_top_k(top_k)
+            keyword_candidates = self._keyword_retriever.retrieve(
+                requirement, profile, top_k=FUSION_CANDIDATE_LIMIT
+            )
+            vector_candidates = self._vector_retriever.retrieve(
+                requirement, profile, top_k=FUSION_CANDIDATE_LIMIT
+            )
+            entries: dict[str, _FusionEntry] = {}
+            self._add_ranking(entries, keyword_candidates, source="keyword")
+            self._add_ranking(entries, vector_candidates, source="vector")
+            ranked = sorted(entries.items(), key=lambda item: (-item[1].rrf_score, item[0]))
+            result = [
+                self._to_candidate(evidence_id, entry) for evidence_id, entry in ranked[:top_k]
+            ]
+        except Exception as error:
+            duration_seconds = perf_counter() - started_at
+            RETRIEVAL_FAILURES_TOTAL.labels(retriever="hybrid").inc()
+            RETRIEVAL_DURATION_SECONDS.labels(retriever="hybrid", status="failure").observe(
+                duration_seconds
+            )
+            logger.error(
+                "retrieval.failed",
+                retriever="hybrid",
+                error_type=type(error).__name__,
+                duration_ms=round(duration_seconds * 1000, 3),
+            )
+            raise
+        duration_seconds = perf_counter() - started_at
+        RETRIEVAL_DURATION_SECONDS.labels(retriever="hybrid", status="success").observe(
+            duration_seconds
         )
-        vector_candidates = self._vector_retriever.retrieve(
-            requirement, profile, top_k=FUSION_CANDIDATE_LIMIT
+        logger.info(
+            "retrieval.completed",
+            retriever="hybrid",
+            candidate_count=len(result),
+            top_k=top_k,
+            duration_ms=round(duration_seconds * 1000, 3),
         )
-        entries: dict[str, _FusionEntry] = {}
-        self._add_ranking(entries, keyword_candidates, source="keyword")
-        self._add_ranking(entries, vector_candidates, source="vector")
-
-        ranked = sorted(entries.items(), key=lambda item: (-item[1].rrf_score, item[0]))
-        return [self._to_candidate(evidence_id, entry) for evidence_id, entry in ranked[:top_k]]
+        return result
 
     @staticmethod
     def _add_ranking(

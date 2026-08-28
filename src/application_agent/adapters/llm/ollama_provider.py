@@ -1,5 +1,5 @@
 import json
-import logging
+from time import perf_counter
 from typing import Any, TypeVar
 
 import requests
@@ -11,10 +11,19 @@ from application_agent.errors import (
     ModelTimeoutError,
     ModelUnavailableError,
 )
+from application_agent.metrics import (
+    LLM_FAILURES_TOTAL,
+    LLM_GENERATED_TOKENS_TOTAL,
+    LLM_PROMPT_TOKENS_TOTAL,
+    LLM_REQUEST_DURATION_SECONDS,
+    LLM_REQUESTS_TOTAL,
+    LLM_RETRIES_TOTAL,
+)
+from application_agent.observability import get_logger, record_model_call, record_retry
 
 OutputT = TypeVar("OutputT", bound=BaseModel)
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 
 class OllamaLLMProvider:
@@ -45,16 +54,22 @@ class OllamaLLMProvider:
         }
         url = f"{self._settings.ollama_base_url.rstrip('/')}/api/chat"
         total_attempts = self._settings.ollama_max_retries + 1
+        operation_started_at = perf_counter()
+        record_model_call()
+        LLM_REQUESTS_TOTAL.labels(model=self._settings.ollama_model).inc()
 
         for attempt in range(1, total_attempts + 1):
+            attempt_started_at = perf_counter()
             logger.info(
-                "Ollama request started model=%s attempt=%d/%d",
-                self._settings.ollama_model,
-                attempt,
-                total_attempts,
+                "llm.request.started",
+                model=self._settings.ollama_model,
+                prompt_name=output_schema.__name__,
+                prompt_version="v1",
+                attempt=attempt,
+                max_attempts=total_attempts,
             )
             try:
-                result = self._request(url, payload, output_schema)
+                result, provider_timings = self._request(url, payload, output_schema)
             except (requests.exceptions.ConnectionError, requests.exceptions.Timeout) as exc:
                 if isinstance(exc, requests.exceptions.Timeout):
                     transport_error: ModelUnavailableError | ModelTimeoutError = ModelTimeoutError(
@@ -63,9 +78,15 @@ class OllamaLLMProvider:
                 else:
                     transport_error = ModelUnavailableError("Ollama is not reachable.")
                 if attempt < total_attempts:
-                    self._log_retry(attempt, total_attempts, transport_error)
+                    self._log_retry(attempt, total_attempts, transport_error, attempt_started_at)
                     continue
-                self._log_failure(attempt, total_attempts, transport_error)
+                self._log_failure(
+                    attempt,
+                    total_attempts,
+                    transport_error,
+                    attempt_started_at,
+                    operation_started_at,
+                )
                 raise transport_error from exc
             except requests.exceptions.HTTPError as exc:
                 http_error = ModelUnavailableError("Ollama returned an HTTP error.")
@@ -73,15 +94,25 @@ class OllamaLLMProvider:
                 if attempt < total_attempts and (
                     status_code == 429 or status_code is None or status_code >= 500
                 ):
-                    self._log_retry(attempt, total_attempts, http_error)
+                    self._log_retry(attempt, total_attempts, http_error, attempt_started_at)
                     continue
-                self._log_failure(attempt, total_attempts, http_error)
+                self._log_failure(
+                    attempt, total_attempts, http_error, attempt_started_at, operation_started_at
+                )
                 raise http_error from exc
             except InvalidStructuredOutputError as structured_output_error:
                 if attempt < total_attempts:
-                    self._log_retry(attempt, total_attempts, structured_output_error)
+                    self._log_retry(
+                        attempt, total_attempts, structured_output_error, attempt_started_at
+                    )
                     continue
-                self._log_failure(attempt, total_attempts, structured_output_error)
+                self._log_failure(
+                    attempt,
+                    total_attempts,
+                    structured_output_error,
+                    attempt_started_at,
+                    operation_started_at,
+                )
                 raise
             except (
                 requests.exceptions.JSONDecodeError,
@@ -92,16 +123,42 @@ class OllamaLLMProvider:
                     "Ollama returned output that does not match the requested schema."
                 )
                 if attempt < total_attempts:
-                    self._log_retry(attempt, total_attempts, mapped_output_error)
+                    self._log_retry(
+                        attempt, total_attempts, mapped_output_error, attempt_started_at
+                    )
                     continue
-                self._log_failure(attempt, total_attempts, mapped_output_error)
+                self._log_failure(
+                    attempt,
+                    total_attempts,
+                    mapped_output_error,
+                    attempt_started_at,
+                    operation_started_at,
+                )
                 raise mapped_output_error from exc
 
+            duration_seconds = perf_counter() - operation_started_at
+            LLM_REQUEST_DURATION_SECONDS.labels(
+                model=self._settings.ollama_model, status="success"
+            ).observe(duration_seconds)
+            prompt_tokens = provider_timings.get("ollama_prompt_eval_count")
+            if isinstance(prompt_tokens, int):
+                LLM_PROMPT_TOKENS_TOTAL.labels(model=self._settings.ollama_model).inc(prompt_tokens)
+            generated_tokens = provider_timings.get("ollama_eval_count")
+            if isinstance(generated_tokens, int):
+                LLM_GENERATED_TOKENS_TOTAL.labels(model=self._settings.ollama_model).inc(
+                    generated_tokens
+                )
             logger.info(
-                "Ollama request succeeded model=%s attempt=%d/%d",
-                self._settings.ollama_model,
-                attempt,
-                total_attempts,
+                "llm.request.completed",
+                model=self._settings.ollama_model,
+                prompt_name=output_schema.__name__,
+                prompt_version="v1",
+                attempt=attempt,
+                max_attempts=total_attempts,
+                status="succeeded",
+                attempt_duration_ms=self._elapsed_ms(attempt_started_at),
+                duration_ms=round(duration_seconds * 1000, 3),
+                **provider_timings,
             )
             return result
 
@@ -112,7 +169,7 @@ class OllamaLLMProvider:
         url: str,
         payload: dict[str, Any],
         output_schema: type[OutputT],
-    ) -> OutputT:
+    ) -> tuple[OutputT, dict[str, int | float]]:
         response = requests.post(
             url,
             json=payload,
@@ -134,13 +191,20 @@ class OllamaLLMProvider:
         done_reason = response_data.get("done_reason")
         safe_done_reason = done_reason if isinstance(done_reason, str) else None
         logger.debug(
-            "Ollama structured response received response_text_length=%d done_reason=%s",
-            len(content),
-            safe_done_reason,
+            "llm.response.received",
+            response_text_length=len(content),
+            done_reason=safe_done_reason,
         )
         try:
-            return output_schema.model_validate_json(content)
+            result = output_schema.model_validate_json(content)
         except ValidationError as error:
+            logger.warning(
+                "llm.schema_validation.failed",
+                model=self._settings.ollama_model,
+                prompt_name=output_schema.__name__,
+                prompt_version="v1",
+                error_type=type(error).__name__,
+            )
             diagnostics = self._validation_diagnostics(
                 error,
                 done_reason=safe_done_reason,
@@ -152,6 +216,29 @@ class OllamaLLMProvider:
                 f"diagnostics={json.dumps(diagnostics, ensure_ascii=False)}",
                 diagnostics=diagnostics,
             ) from error
+        return result, self._provider_timings(response_data)
+
+    @staticmethod
+    def _provider_timings(response_data: dict[str, Any]) -> dict[str, int | float]:
+        timings: dict[str, int | float] = {}
+        for source_name in (
+            "total_duration",
+            "load_duration",
+            "prompt_eval_duration",
+            "eval_duration",
+        ):
+            value = response_data.get(source_name)
+            if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+                timings[f"ollama_{source_name}_ms"] = round(value / 1_000_000, 3)
+        for count_name in ("prompt_eval_count", "eval_count"):
+            value = response_data.get(count_name)
+            if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+                timings[f"ollama_{count_name}"] = value
+        return timings
+
+    @staticmethod
+    def _elapsed_ms(started_at: float) -> float:
+        return round((perf_counter() - started_at) * 1000, 3)
 
     @staticmethod
     def _safe_validation_errors(error: ValidationError) -> str:
@@ -194,20 +281,39 @@ class OllamaLLMProvider:
             "response_appears_incomplete": response_appears_incomplete,
         }
 
-    def _log_retry(self, attempt: int, total_attempts: int, error: Exception) -> None:
+    def _log_retry(
+        self, attempt: int, total_attempts: int, error: Exception, attempt_started_at: float
+    ) -> None:
+        record_retry()
+        LLM_RETRIES_TOTAL.labels(model=self._settings.ollama_model).inc()
         logger.warning(
-            "Ollama request failed; retrying model=%s attempt=%d/%d error=%s",
-            self._settings.ollama_model,
-            attempt,
-            total_attempts,
-            type(error).__name__,
+            "llm.request.retrying",
+            model=self._settings.ollama_model,
+            attempt=attempt,
+            max_attempts=total_attempts,
+            error_type=type(error).__name__,
+            attempt_duration_ms=self._elapsed_ms(attempt_started_at),
         )
 
-    def _log_failure(self, attempt: int, total_attempts: int, error: Exception) -> None:
+    def _log_failure(
+        self,
+        attempt: int,
+        total_attempts: int,
+        error: Exception,
+        attempt_started_at: float,
+        operation_started_at: float,
+    ) -> None:
+        duration_seconds = perf_counter() - operation_started_at
+        LLM_FAILURES_TOTAL.labels(model=self._settings.ollama_model).inc()
+        LLM_REQUEST_DURATION_SECONDS.labels(
+            model=self._settings.ollama_model, status="failure"
+        ).observe(duration_seconds)
         logger.error(
-            "Ollama request failed permanently model=%s attempt=%d/%d error=%s",
-            self._settings.ollama_model,
-            attempt,
-            total_attempts,
-            type(error).__name__,
+            "llm.request.failed",
+            model=self._settings.ollama_model,
+            attempt=attempt,
+            max_attempts=total_attempts,
+            error_type=type(error).__name__,
+            attempt_duration_ms=self._elapsed_ms(attempt_started_at),
+            duration_ms=round(duration_seconds * 1000, 3),
         )

@@ -14,6 +14,10 @@ class Settings(BaseSettings):
     # Database
     database_url: str | None = None
 
+    # Observability
+    log_level: str = "INFO"
+    log_console: bool = False
+
     # Candidate profile
     candidate_profile_path: Path = Path("data/profiles/patrick_profile.json")
 

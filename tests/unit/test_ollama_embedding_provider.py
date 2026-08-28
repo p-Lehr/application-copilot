@@ -2,6 +2,7 @@ from typing import Any
 
 import pytest
 import requests
+from prometheus_client import REGISTRY
 
 from application_agent.adapters.embedding.ollama_provider import OllamaEmbeddingProvider
 from application_agent.config import Settings
@@ -164,8 +165,13 @@ def test_retry_succeeds_after_connection_error(monkeypatch: pytest.MonkeyPatch) 
 
     monkeypatch.setattr(requests, "post", fake_post)
 
+    labels = {"model": "test-embedding-model"}
+    retries_before = REGISTRY.get_sample_value("application_embedding_retries_total", labels) or 0
     assert len(_provider(retries=1).embed("valid input")) == 1024
     assert call_count == 2
+    assert REGISTRY.get_sample_value("application_embedding_retries_total", labels) == (
+        retries_before + 1
+    )
 
 
 def test_retry_is_bounded(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -201,4 +207,48 @@ def test_logs_do_not_contain_input_or_embedding(
     messages = " ".join(record.message for record in caplog.records)
     assert private_text not in messages
     assert str([0.5] * 1024) not in messages
-    assert "dimensions=1024" in messages
+    assert "'dimensions': 1024" in messages
+
+
+def test_failed_event_contains_operation_and_attempt_duration(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    monkeypatch.setattr(
+        requests,
+        "post",
+        lambda *args, **kwargs: (_ for _ in ()).throw(requests.exceptions.Timeout("private")),
+    )
+
+    model = "test-embedding-model"
+    labels = {"model": model}
+    requests_before = REGISTRY.get_sample_value("application_embedding_requests_total", labels) or 0
+    failures_before = REGISTRY.get_sample_value("application_embedding_failures_total", labels) or 0
+    histogram_before = (
+        REGISTRY.get_sample_value(
+            "application_embedding_request_duration_seconds_count",
+            {**labels, "status": "failure"},
+        )
+        or 0
+    )
+    with caplog.at_level("INFO"), pytest.raises(EmbeddingTimeoutError):
+        _provider().embed("sensitive embedding input")
+
+    events = [record.msg for record in caplog.records if isinstance(record.msg, dict)]
+    failed = next(item for item in events if item.get("event") == "embedding.request.failed")
+    assert failed["attempt_duration_ms"] >= 0
+    assert failed["duration_ms"] >= 0
+    assert "sensitive embedding input" not in str(events)
+    assert REGISTRY.get_sample_value("application_embedding_requests_total", labels) == (
+        requests_before + 1
+    )
+    assert REGISTRY.get_sample_value("application_embedding_failures_total", labels) == (
+        failures_before + 1
+    )
+    assert (
+        REGISTRY.get_sample_value(
+            "application_embedding_request_duration_seconds_count",
+            {**labels, "status": "failure"},
+        )
+        == histogram_before + 1
+    )

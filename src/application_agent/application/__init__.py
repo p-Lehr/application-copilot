@@ -9,6 +9,7 @@ from application_agent.application.index_evidence_embeddings import (
     EvidenceIndexingResult,
     IndexEvidenceEmbeddingsUseCase,
 )
+from application_agent.application.save_analysis import SaveAnalysisUseCase
 
 __all__ = [
     "AnalyzeAndPersistJobUseCase",
@@ -16,4 +17,5 @@ __all__ = [
     "AnalyzeJobUseCase",
     "EvidenceIndexingResult",
     "IndexEvidenceEmbeddingsUseCase",
+    "SaveAnalysisUseCase",
 ]

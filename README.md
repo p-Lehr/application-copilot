@@ -811,6 +811,64 @@ http://localhost:3000
 
 Grafana and Prometheus were implemented in Phase 18 rather than left as optional future additions. OpenTelemetry/tracing remains intentionally optional and is not part of the current baseline.
 
+
+---
+
+## Tool Interfaces
+
+Phase 19 exposes stable workflow capabilities through a framework-neutral, explicitly allowlisted tool layer. The tool layer does not replace the existing application or domain logic; it provides a validated boundary that a controlled agent can use in Phase 20.
+
+The common tool contract provides:
+
+- a stable tool name
+- a short description
+- a Pydantic input model
+- a Pydantic output model
+- a typed `execute()` method
+- JSON Schema metadata derived directly from the Pydantic models
+
+`ToolRegistry` acts as the explicit allowlist. Only registered tool instances can be discovered or invoked. Unknown names and duplicate registrations are rejected through stable application errors. The registry performs generic Pydantic validation for raw invocation arguments and validates the declared output contract before returning a tool result.
+
+The Phase-19 catalog contains exactly eight tools:
+
+```text
+load_candidate_profile
+parse_job_advertisement
+search_candidate_evidence
+match_requirement
+validate_claims
+calculate_fit_score
+save_analysis
+request_human_review
+```
+
+The tools are deliberately thin adapters over existing capabilities:
+
+```text
+load_candidate_profile     -> ProfileRepository
+parse_job_advertisement    -> RequirementParser
+search_candidate_evidence  -> RetrievalProvider
+match_requirement           -> EvidenceMatcher
+validate_claims             -> ClaimValidator
+calculate_fit_score         -> FitScorer
+save_analysis               -> SaveAnalysisUseCase
+request_human_review        -> HumanReviewRequest
+```
+
+Important Phase-19 boundaries:
+
+- no dynamic imports, `eval`, arbitrary callables, shell access, raw SQL, or unrestricted filesystem access
+- no global registry or import-time registration side effects
+- no tool-specific business logic duplicated from parser, retrieval, matching, validation, or scoring
+- retrieval tool depth is validated independently from matcher depth: retrieval supports up to 10 candidates, while the matcher accepts at most 5 evidence candidates
+- `save_analysis` does not access repositories directly; persistence orchestration is shared through `SaveAnalysisUseCase`
+- `request_human_review` creates a typed `HumanReviewRequest` only; it does not mutate agent state, persist a review queue, or send messages
+- claim validation still returns `APPROVED`, `HUMAN_REVIEW_REQUIRED`, or `REJECTED`; the existing deterministic workflow remains responsible for fail-closed handling of rejected claims
+
+The generic invocation boundary accepts a registered tool name plus raw argument data, validates the data with the tool's declared Pydantic input model, executes the tool, and validates the output model. Tool execution errors remain distinguishable from tool input/output validation errors.
+
+Phase 19 intentionally does **not** implement agent planning, tool selection, `AgentState`, loop limits, stopping conditions, or autonomous retries. Those responsibilities belong to Phase 20.
+
 ---
 
 ## Continuous Integration
@@ -1160,155 +1218,192 @@ Completed areas include:
 - Prometheus application metrics and `/metrics`
 - Prometheus Compose service with persistent time-series storage
 - provisioned Grafana data source and `Application Agent - Overview` dashboard
+- framework-neutral `Tool` protocol and `ToolDefinition` metadata
+- explicit `ToolRegistry` allowlist with generic Pydantic invocation validation
+- complete eight-tool Phase-19 catalog
+- safe profile-loading, parsing, retrieval, matching, claim-validation, scoring, persistence, and human-review tool interfaces
+- `SaveAnalysisUseCase` shared by the existing persistence workflow and `save_analysis` tool
+- typed `HumanReviewRequest` without premature review-queue or agent-state coupling
 
-Phases 17 and 18 are complete. The current system therefore has both a frozen evaluation baseline and a working local observability stack. The next engineering block is Phase 19 Tool Interfaces.
+Phases 17, 18, and 19 are complete. The current system has a frozen evaluation baseline, a working local observability stack, and a validated allowlisted tool layer. The next engineering block is Phase 20 Controlled Agent Workflow.
+
+Latest local validation after Phase 19:
+
+```text
+ruff format .:              passed
+ruff check .:               passed
+mypy src tests scripts:     passed (207 files)
+pytest -v:                   426 passed, 20 skipped
+git diff --check:           passed
+```
 
 ---
 
 ## Roadmap
 
-The next engineering stages focus increasingly on production and platform tooling.
+The project roadmap is now split into a **product/agent track** and a later **optional platform track**. The immediate priority is to turn the evaluated analysis core into a useful controlled application rather than adding infrastructure that the current single-user local system does not need.
 
 ### Phase 15 — Docker
 
-Completed:
-
-- application Dockerfile based on Python 3.12 slim
-- non-root runtime user
-- `.dockerignore`
-- environment-based container configuration
-- PostgreSQL 16 + pgvector service
-- Docker Compose networking
-- persistent PostgreSQL named volume
-- read-only candidate-profile bind mount
-- PostgreSQL and API health checks
-- dedicated one-shot Alembic migration service
-- containerized API-to-database communication through `postgres:5432`
-- API-to-host Ollama communication through `host.docker.internal`
-- end-to-end container smoke test and persistence verification
-- multi-stage build evaluated and intentionally deferred
+Completed.
 
 ### Phase 16 — CI
 
-Completed:
-
-- GitHub Actions workflow for push, pull request, and manual execution
-- Python 3.12 runner setup
-- pip dependency caching via `actions/setup-python` with `pyproject.toml` as cache dependency path
-- Ruff format check and lint
-- mypy type checking
-- pytest execution
-- PostgreSQL 16 + pgvector service container for integration tests
-- explicit `TEST_DATABASE_URL` for CI database tests
-- Docker image build validation in a separate job
-- minimal repository permissions (`contents: read`)
-- CI-specific test isolation fixes for API dependencies and private profile data
-
-CD remains intentionally separate and is planned for the later release phase.
+Completed.
 
 ### Phase 17 — Evaluation
 
-Completed.
+Completed as Evaluation Baseline V1.
 
-Requirement Extraction baseline:
-
-```text
-Precision:      0.703
-Recall:         0.716
-F1:             0.709
-Source Recall:  0.985
-Parse Success:  21 / 21
-```
-
-Retrieval Evaluation V2:
+Key frozen results include:
 
 ```text
-50 cases
-41 positive cases
-Vector Recall@5: 0.474
-Vector Recall@10: 0.742
-Vector Hit@10: 0.927
+Requirement Parser F1:           0.709
+Vector Recall@10:                0.742
+Oracle Matcher Status Accuracy:  0.620
+Full-System Recommendation Acc.: 0.381
+Schema Validation Rate:          1.000
 ```
 
-Matching Evaluation V1:
-
-```text
-Oracle Status Accuracy:     0.620
-Vector Top-5 Accuracy:      0.560
-Hybrid Top-5 Accuracy:      0.540
-Oracle Parse/Exec Errors:   0 / 0
-```
-
-Full-System Evaluation V1:
-
-```text
-Cases:                       21 / 21 successful
-Recommendation Accuracy:     0.381
-Schema Validation Rate:      1.000
-Unsupported Claim Rate:      0.733
-Mean Runtime:                483.6 s
-Mean Model Calls:            75.2
-```
-
-Phase-17 closure decisions:
-
-- freeze the current Requirement Parser baseline
-- do not introduce weighted RRF into production
-- keep the production Hybrid retriever unchanged for now
-- accept the current optimistic matcher calibration as a known limitation
-- treat Hard-Blocker and Unsupported-Claim metrics as development metrics with current ground-truth limitations
-- postpone prompt/scoring threshold tuning until system usage provides a stronger reason
-- retain checkpoint/resume support for expensive full-system evaluations
+The existing 21 system jobs and 50 downstream cases are development benchmarks. A fresh unseen holdout is required for new generalization claims.
 
 ### Phase 18 — Observability
 
-Completed:
+Completed as Observability Baseline V1.
 
-- centralized structured logging with `structlog` and Python logging
-- JSON logs to stdout/stderr with optional local console rendering
-- FastAPI `X-Request-ID` middleware and `contextvars`-based correlation
-- analysis-wide `job_id` context and persisted-path `analysis_id`
-- component timing via `time.perf_counter()`
-- LLM and embedding retry/attempt/total-duration instrumentation
-- Ollama prompt-evaluation, generation, load, total-duration, and token metadata
-- safe per-analysis call/retry, scoring, recommendation, and human-review summaries
-- dedicated `llm.schema_validation.failed` event without sensitive payloads
-- `prometheus-client` counter/histogram baseline with low-cardinality labels
-- `GET /metrics`
-- Prometheus `3.5.0` Compose service, 15-second scrape interval, and `prometheus_data`
-- Grafana `13.2.0` Compose service and `grafana_data`
-- fully provisioned Prometheus data source and `Application Agent - Overview` dashboard
-- runtime verification from real FastAPI analysis through Prometheus to Grafana
-- probe-log noise reduction for successful `/health`, `/ready`, and `/metrics` polling
-- OpenTelemetry/traces intentionally deferred as optional future work
+Structured logs, correlation context, component timing, Prometheus metrics, persistent Prometheus scraping, and a provisioned Grafana dashboard are implemented.
 
 ### Phase 19 — Tool Interfaces
 
-Planned application tools such as:
+Completed.
 
-- analyze job
-- compare jobs
-- explain match
-- identify profile gaps
-- summarize evidence
+Phase 19 adds a framework-neutral tool contract, an explicit allowlisted `ToolRegistry`, generic Pydantic input/output validation, and exactly eight registered capabilities:
 
-### Phase 20 — Agent Workflow
+```text
+load_candidate_profile
+parse_job_advertisement
+search_candidate_evidence
+match_requirement
+validate_claims
+calculate_fit_score
+save_analysis
+request_human_review
+```
 
-Planned controlled agent orchestration with:
+Tool adapters reuse the existing application/domain capabilities instead of duplicating business rules. The registry exposes only declared tool metadata and registered capabilities; dynamic imports, arbitrary callables, shell access, raw SQL, and unrestricted filesystem access are not available.
 
-- explicit state
-- bounded execution
-- tool-based actions
+### Phase 20 — Controlled Agent Workflow
+
+Next engineering block.
+
+Planned responsibilities:
+
+- explicit `AgentState`
+- tool selection only from the Phase-19 registry
+- bounded execution and repeated-call limits
+- deterministic state transitions
 - stopping conditions
-- deterministic workflow transitions
+- fail-closed handling when claim validation is `REJECTED`
+- explicit human-review transitions
+- controlled error handling and complete tool-call observability
 
-### Later Infrastructure
+The agent must orchestrate existing capabilities without replacing deterministic scoring, claim validation, evidence provenance, or recommendation rules.
 
-Additional learning stages include:
+### Phase 21 — Agent Evaluation V1
 
-- Kubernetes
-- Terraform
-- deployment architecture
+Evaluate whether the controlled agent adds measurable value over the existing deterministic workflow.
+
+Planned metrics include:
+
+- successful completion rate
+- tool-selection correctness
+- tool-input validation failures
+- average and maximum tool-call count
+- repeated/invalid tool calls
+- loop-limit violations
+- human-review correctness
+- rejected-claim guardrail violations
+- runtime and model-call count
+
+A new unseen holdout set should be used for final agent-quality claims.
+
+### Phase 22 — Application Strategy and Report Generation
+
+Turn the analysis result into a useful application strategy while staying evidence-bound.
+
+Planned outputs include:
+
+- strongest verified positioning points
+- relevant gaps and risks
+- transfer arguments for inferred experience
+- interview preparation topics
+- CV emphasis recommendations
+- completed positioning strategy and final report generation
+
+### Phase 23 — Application Document Agent
+
+Generate application documents from approved evidence and reusable content blocks.
+
+Planned capabilities:
+
+- select evidence-backed CV content for a specific job
+- compose a tailored CV from approved building blocks
+- draft an evidence-based cover letter
+- preserve VERIFIED / PARTIALLY_VERIFIED / INFERRED distinctions
+- require human approval before final use
+- prevent unsupported skills or experience from being introduced during generation
+
+### Phase 24 — Web UI
+
+Build a practical user interface over existing Application/API boundaries.
+
+Planned functions include:
+
+- paste/import a job advertisement
+- select a candidate profile
+- start analysis
+- inspect evidence per requirement
+- resolve human-review items
+- view fit, strengths, gaps, and risks
+- generate/export application documents
+- compare or reopen previous analyses
+
+The UI contains no independent business logic.
+
+### Phase 25 — Job Discovery Agent
+
+Add a separate responsibility for discovering or importing relevant job advertisements and handing normalized candidates to the existing analysis system.
+
+The initial design should prefer defined sources and controlled imports over unrestricted web crawling. Deduplication, source provenance, filtering, and handoff to the analysis agent are explicit responsibilities.
+
+### Phase 26 — Model Evaluation V2
+
+Compare local models across the now broader real application workload, including:
+
+- requirement extraction
+- evidence matching
+- tool selection
+- controlled agent execution
+- application strategy
+- CV/cover-letter generation quality
+- structured-output reliability
+- runtime and hardware usage
+
+Model changes remain evidence-driven rather than based only on perceived quality.
+
+### Optional Platform Track
+
+Kubernetes, Terraform, and release/CD work are intentionally deferred until there is a concrete deployment need.
+
+Possible later stages:
+
+- define a real deployment target
+- version and publish application images
+- local Kubernetes demonstration if orchestration provides learning value
+- Terraform only for infrastructure that actually exists and needs reproducible management
+- deployment/rollback automation when there is a real release destination
+
+For the current single-user local application, Kubernetes and Terraform are not product requirements.
 
 ---
 
@@ -1341,6 +1436,15 @@ The current evaluation intentionally records remaining weaknesses instead of hid
 
 Further parser, retriever, matcher, scoring, or recommendation tuning should be justified by new system-level evidence instead of optimizing individual development cases.
 
+
+
+### Tool and Agent Boundary
+
+- **Phase 19 provides tools, not autonomous orchestration.** The registry can validate and execute explicitly requested tools, but it does not enforce workflow order or decide which tool should run next.
+- **Fail-closed workflow rules still belong to orchestration.** `validate_claims` can return `REJECTED`; the current `AnalyzeJobUseCase` blocks that path. Phase 20 must preserve this invariant so an agent cannot ignore a rejected claim and continue to scoring.
+- **Retrieval depth and matcher depth are intentionally different.** Retrieval supports up to 10 candidates, while `EvidenceMatcher` accepts at most 5. A later agent/orchestrator must not assume these limits are interchangeable.
+- **Human review is currently a typed request, not a queue.** `request_human_review` creates `HumanReviewRequest`, but persistence, assignment, resolution, and resume semantics are not yet implemented.
+- **Tool invocation is framework-neutral.** No Ollama/OpenAI/LangChain-specific tool-calling adapter exists yet; that integration belongs to the controlled agent phase.
 
 ---
 
@@ -1420,7 +1524,10 @@ Reciprocal Rank Fusion
 RRF_K:
 60
 
-Retrieval top-k:
+Retrieval top-k maximum:
+10
+
+Matcher evidence-candidate maximum:
 5
 
 ANN index:
@@ -1439,4 +1546,4 @@ Disabled
 
 This project is actively under development.
 
-The current implementation establishes the core AI application, retrieval/persistence architecture, a reproducible Docker Compose runtime, automated GitHub Actions CI, a completed Phase-17 evaluation baseline, and a completed Phase-18 observability stack with structured logs, Prometheus metrics, and a provisioned Grafana dashboard. The next engineering block is Phase 19 Tool Interfaces, followed by controlled agent orchestration and later platform engineering.
+The current implementation establishes the core AI application, retrieval/persistence architecture, reproducible Docker Compose runtime, automated GitHub Actions CI, the Phase-17 evaluation baseline, the Phase-18 observability stack, and the completed Phase-19 framework-neutral tool layer. The next engineering block is Phase 20 Controlled Agent Workflow. Product-oriented phases for agent evaluation, application strategy, CV/cover-letter generation, a web UI, and job discovery are prioritized before optional Kubernetes/Terraform work.

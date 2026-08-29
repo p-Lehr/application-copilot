@@ -27,6 +27,7 @@ POSITIVE_STATUSES = frozenset(
         VerificationStatus.INFERRED,
     }
 )
+MAX_EVIDENCE_CANDIDATES = 5
 
 
 class _MatchOutputBase(BaseModel):
@@ -94,7 +95,7 @@ class EvidenceMatcher:
         candidates: list[EvidenceCandidate],
         profile: CandidateProfile,
     ) -> RequirementMatch:
-        if len(candidates) > 5:
+        if len(candidates) > MAX_EVIDENCE_CANDIDATES:
             raise EvidenceMatchingValidationError("At most five evidence candidates are allowed")
         if not candidates:
             return RequirementMatch(

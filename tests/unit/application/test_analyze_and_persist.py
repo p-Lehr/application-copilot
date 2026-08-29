@@ -4,7 +4,11 @@ from uuid import UUID
 import pytest
 from prometheus_client import REGISTRY
 
-from application_agent.application import AnalyzeAndPersistJobUseCase, AnalyzeJobUseCase
+from application_agent.application import (
+    AnalyzeAndPersistJobUseCase,
+    AnalyzeJobUseCase,
+    SaveAnalysisUseCase,
+)
 from application_agent.domain.enums import Recommendation
 from application_agent.domain.models import (
     CandidateProfile,
@@ -101,9 +105,7 @@ def test_analyzes_and_persists_in_order_and_returns_uuid() -> None:
     analyses = FakeAnalysisRepository(events)
     use_case = AnalyzeAndPersistJobUseCase(
         cast(AnalyzeJobUseCase, FakeCore(events, expected_report)),
-        FakeProfileRepository(events),
-        FakeJobRepository(events),
-        analyses,
+        SaveAnalysisUseCase(FakeProfileRepository(events), FakeJobRepository(events), analyses),
     )
 
     result = use_case.analyze(job_text="Job text", profile=profile(), job_id="job-1")
@@ -121,9 +123,9 @@ def test_core_error_is_not_swallowed() -> None:
 
     use_case = AnalyzeAndPersistJobUseCase(
         cast(AnalyzeJobUseCase, FailingCore()),
-        FakeProfileRepository([]),
-        FakeJobRepository([]),
-        FakeAnalysisRepository([]),
+        SaveAnalysisUseCase(
+            FakeProfileRepository([]), FakeJobRepository([]), FakeAnalysisRepository([])
+        ),
     )
 
     with pytest.raises(RuntimeError, match="core failed"):
@@ -134,9 +136,11 @@ def test_persistence_error_is_not_swallowed() -> None:
     events: list[str] = []
     use_case = AnalyzeAndPersistJobUseCase(
         cast(AnalyzeJobUseCase, FakeCore(events, report())),
-        FakeProfileRepository(events, PersistenceError("write failed")),
-        FakeJobRepository(events),
-        FakeAnalysisRepository(events),
+        SaveAnalysisUseCase(
+            FakeProfileRepository(events, PersistenceError("write failed")),
+            FakeJobRepository(events),
+            FakeAnalysisRepository(events),
+        ),
     )
 
     labels = {"operation": "profile.save"}

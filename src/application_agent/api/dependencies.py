@@ -19,7 +19,11 @@ from application_agent.adapters.retrieval import (
     KeywordEvidenceRetriever,
     PgVectorEvidenceRetriever,
 )
-from application_agent.application import AnalyzeAndPersistJobUseCase, AnalyzeJobUseCase
+from application_agent.application import (
+    AnalyzeAndPersistJobUseCase,
+    AnalyzeJobUseCase,
+    SaveAnalysisUseCase,
+)
 from application_agent.claim_validator import ClaimValidator
 from application_agent.config import Settings
 from application_agent.domain.models import CandidateProfile
@@ -103,10 +107,16 @@ def get_analysis_repository(
     return PostgreSQLAnalysisRepository(factory)
 
 
-def get_analyze_and_persist_use_case(
-    analyze_job: Annotated[AnalyzeJobUseCase, Depends(get_analyze_job_use_case)],
+def get_save_analysis_use_case(
     profiles: Annotated[ProfileRepository, Depends(get_profile_repository)],
     jobs: Annotated[JobRepository, Depends(get_job_repository)],
     analyses: Annotated[AnalysisRepository, Depends(get_analysis_repository)],
+) -> SaveAnalysisUseCase:
+    return SaveAnalysisUseCase(profiles, jobs, analyses)
+
+
+def get_analyze_and_persist_use_case(
+    analyze_job: Annotated[AnalyzeJobUseCase, Depends(get_analyze_job_use_case)],
+    save_analysis: Annotated[SaveAnalysisUseCase, Depends(get_save_analysis_use_case)],
 ) -> AnalyzeAndPersistJobUseCase:
-    return AnalyzeAndPersistJobUseCase(analyze_job, profiles, jobs, analyses)
+    return AnalyzeAndPersistJobUseCase(analyze_job, save_analysis)

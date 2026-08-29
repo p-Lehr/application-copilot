@@ -6,6 +6,7 @@ from application_agent.domain.models.candidate import (
     RolePreferences,
     Skill,
 )
+from application_agent.domain.models.human_review import HumanReviewRequest
 from application_agent.domain.models.job import JobAdvertisement, JobRequirement
 from application_agent.domain.models.matching import (
     ClaimValidation,
@@ -27,6 +28,7 @@ __all__ = [
     "ExperienceEvidence",
     "FitScore",
     "HardBlocker",
+    "HumanReviewRequest",
     "JobAdvertisement",
     "JobFitReport",
     "JobRequirement",

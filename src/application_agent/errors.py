@@ -47,6 +47,26 @@ class FitScoringValidationError(ValueError):
     """Raised when requirements and matches cannot form a complete score."""
 
 
+class ToolRegistryError(ValueError):
+    """Base error for controlled tool registry failures."""
+
+
+class DuplicateToolNameError(ToolRegistryError):
+    """Raised when a tool name is already present in the registry."""
+
+
+class UnknownToolError(ToolRegistryError):
+    """Raised when a requested tool is not explicitly registered."""
+
+
+class ToolInputValidationError(ToolRegistryError):
+    """Raised when raw tool arguments violate the declared input model."""
+
+
+class ToolOutputValidationError(ToolRegistryError):
+    """Raised when a tool result violates the declared output model."""
+
+
 class AnalysisWorkflowError(RuntimeError):
     """Base error for controlled failures in the analysis workflow."""
 

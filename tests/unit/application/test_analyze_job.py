@@ -6,7 +6,7 @@ import structlog
 from prometheus_client import REGISTRY
 
 from application_agent.application import AnalyzeJobUseCase
-from application_agent.application.analyze_job import POSITIONING_STRATEGY_PENDING
+from application_agent.application.analysis_finalizer import POSITIONING_STRATEGY_PENDING
 from application_agent.domain.enums import (
     ClaimValidationResult,
     Recommendation,

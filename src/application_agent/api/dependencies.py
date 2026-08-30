@@ -6,35 +6,22 @@ from sqlalchemy import Engine, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
-from application_agent.adapters.embedding import OllamaEmbeddingProvider
-from application_agent.adapters.llm.ollama_provider import OllamaLLMProvider
 from application_agent.adapters.persistence import (
     PostgreSQLAnalysisRepository,
     PostgreSQLJobRepository,
     PostgreSQLProfileRepository,
 )
 from application_agent.adapters.persistence.database import create_db_engine, create_session_factory
-from application_agent.adapters.retrieval import (
-    HybridEvidenceRetriever,
-    KeywordEvidenceRetriever,
-    PgVectorEvidenceRetriever,
-)
 from application_agent.application import (
     AnalyzeAndPersistJobUseCase,
     AnalyzeJobUseCase,
     SaveAnalysisUseCase,
 )
-from application_agent.claim_validator import ClaimValidator
+from application_agent.composition import build_production_analyze_job_use_case
 from application_agent.config import Settings
 from application_agent.domain.models import CandidateProfile
 from application_agent.errors import DatabaseUnavailableError
-from application_agent.evidence_matcher import EvidenceMatcher
-from application_agent.hard_blockers import HardBlockerEvaluator
 from application_agent.ports import AnalysisRepository, JobRepository, ProfileRepository
-from application_agent.recommendation_service import RecommendationService
-from application_agent.requirement_embedding_text import RequirementEmbeddingTextBuilder
-from application_agent.requirement_parser import RequirementParser
-from application_agent.scoring import FitScorer
 
 
 @lru_cache
@@ -67,26 +54,7 @@ def get_candidate_profile() -> CandidateProfile:
 def get_analyze_job_use_case(
     factory: Annotated[sessionmaker[Session], Depends(get_session_factory)],
 ) -> AnalyzeJobUseCase:
-    settings = Settings()
-    llm_provider = OllamaLLMProvider(settings)
-    keyword_retriever = KeywordEvidenceRetriever()
-    vector_retriever = PgVectorEvidenceRetriever(
-        embedding_provider=OllamaEmbeddingProvider(settings),
-        session_factory=factory,
-        text_builder=RequirementEmbeddingTextBuilder(),
-        model_name=settings.ollama_embedding_model,
-    )
-    return AnalyzeJobUseCase(
-        requirement_parser=RequirementParser(
-            llm_provider, batch_size=settings.requirement_parser_batch_size
-        ),
-        retrieval_provider=HybridEvidenceRetriever(keyword_retriever, vector_retriever),
-        evidence_matcher=EvidenceMatcher(llm_provider),
-        claim_validator=ClaimValidator(),
-        fit_scorer=FitScorer(),
-        hard_blocker_evaluator=HardBlockerEvaluator(),
-        recommendation_service=RecommendationService(),
-    )
+    return build_production_analyze_job_use_case(Settings(), factory)
 
 
 def get_profile_repository(

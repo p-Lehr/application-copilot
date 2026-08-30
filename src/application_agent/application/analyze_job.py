@@ -2,6 +2,7 @@
 
 from time import perf_counter
 
+from application_agent.application.analysis_finalizer import AnalysisFinalizer
 from application_agent.claim_validator import ClaimValidator
 from application_agent.domain.enums import ClaimValidationResult
 from application_agent.domain.models import (
@@ -24,9 +25,6 @@ from application_agent.recommendation_service import RecommendationService
 from application_agent.requirement_parser import RequirementParser
 from application_agent.scoring import FitScorer
 
-POSITIONING_STRATEGY_PENDING = (
-    "Positionierungsstrategie noch nicht erzeugt; sie ist nicht Bestandteil des Core-Workflows."
-)
 logger = get_logger(__name__)
 
 
@@ -48,8 +46,7 @@ class AnalyzeJobUseCase:
         self._evidence_matcher = evidence_matcher
         self._claim_validator = claim_validator
         self._fit_scorer = fit_scorer
-        self._hard_blocker_evaluator = hard_blocker_evaluator
-        self._recommendation_service = recommendation_service
+        self._finalizer = AnalysisFinalizer(hard_blocker_evaluator, recommendation_service)
 
     def analyze(
         self,
@@ -145,45 +142,10 @@ class AnalyzeJobUseCase:
             validated_matches.append(match)
 
         fit_score = self._fit_scorer.score(job.parsed_requirements, validated_matches)
-        hard_blockers = self._hard_blocker_evaluator.evaluate(
-            job.parsed_requirements, validated_matches, profile
-        )
-        confirmed_blockers = [blocker for blocker in hard_blockers if blocker.confirmed]
-        unresolved_blockers = [blocker for blocker in hard_blockers if not blocker.confirmed]
-        fit_score = fit_score.model_copy(update={"hard_blockers": confirmed_blockers})
-        decision = self._recommendation_service.recommend(
-            fit_score, hard_blockers, validated_matches
-        )
-
-        human_review_ids = [
-            match.requirement_id for match in validated_matches if match.human_review_required
-        ]
-        return JobFitReport(
+        return self._finalizer.finalize(
             job=job,
+            profile=profile,
             matches=validated_matches,
             fit_score=fit_score,
-            strengths=[],
-            gaps=[],
-            risks=[blocker.reason for blocker in hard_blockers],
-            unsupported_claims=[],
-            recommendation=decision.recommendation,
-            positioning_strategy=POSITIONING_STRATEGY_PENDING,
-            interview_topics=[],
-            metadata={
-                "claim_validations": [
-                    validation.model_dump(mode="json") for validation in claim_validations
-                ],
-                "hard_blockers": [blocker.model_dump(mode="json") for blocker in hard_blockers],
-                "confirmed_hard_blockers": [
-                    blocker.model_dump(mode="json") for blocker in confirmed_blockers
-                ],
-                "unresolved_hard_blockers": [
-                    blocker.model_dump(mode="json") for blocker in unresolved_blockers
-                ],
-                "recommendation_reasons": list(decision.reasons),
-                "must_coverage": decision.must_coverage,
-                "human_review_required": bool(human_review_ids),
-                "human_review_requirement_ids": human_review_ids,
-                "report_generation_pending": True,
-            },
+            claim_validations=claim_validations,
         )

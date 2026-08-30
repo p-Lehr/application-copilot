@@ -1225,15 +1225,17 @@ Completed areas include:
 - `SaveAnalysisUseCase` shared by the existing persistence workflow and `save_analysis` tool
 - typed `HumanReviewRequest` without premature review-queue or agent-state coupling
 
-Phases 17, 18, and 19 are complete. The current system has a frozen evaluation baseline, a working local observability stack, and a validated allowlisted tool layer. The next engineering block is Phase 20 Controlled Agent Workflow.
+Phases 17 through 20 are complete. The system now combines the frozen evaluation baseline, local observability, the allowlisted tool layer, and Controlled Agent Workflow Baseline V1. Phase 21 Agent Evaluation V1 is the next engineering block.
 
-Latest local validation after Phase 19:
+Latest local validation after Phase 20:
 
 ```text
-ruff format .:              passed
+ruff format/check .:        passed
 ruff check .:               passed
-mypy src tests scripts:     passed (207 files)
-pytest -v:                   426 passed, 20 skipped
+mypy src tests scripts:     passed (226 files)
+pytest -v:                   518 passed, 20 skipped
+PostgreSQL integration:     20 passed
+Docker Compose config:      passed
 git diff --check:           passed
 ```
 
@@ -1294,20 +1296,31 @@ Tool adapters reuse the existing application/domain capabilities instead of dupl
 
 ### Phase 20 — Controlled Agent Workflow
 
-Next engineering block.
+Completed as Controlled Agent Workflow Baseline V1.
 
-Planned responsibilities:
+The workflow uses an explicit immutable `AgentState`, per-requirement `RequirementProgress`, an authoritative `AgentStateMachine`, and an `AgentExecutionPolicy` backed by payload-free `ToolCallHistory`. The controlled `LLMAgentPlanner` receives only Python-generated local `action_n` references. It cannot supply tool names, real requirement IDs, or tool arguments. Python resolves the selected action, constructs all typed arguments, reauthorizes the call, and invokes the explicit eight-tool `ToolRegistry`.
 
-- explicit `AgentState`
-- tool selection only from the Phase-19 registry
-- bounded execution and repeated-call limits
-- deterministic state transitions
-- stopping conditions
-- fail-closed handling when claim validation is `REJECTED`
-- explicit human-review transitions
-- controlled error handling and complete tool-call observability
+The `AgentOrchestrator` supports single steps and complete runs. Successful calls cannot be repeated, while technical failures permit at most one deterministic retry of the same `AgentActionCandidate` without another planner decision. A successful tool call followed by output-processing failure is never retried. The dynamic emergency limit remains `8 + 7 * requirement_count`; no independent runner counter or arbitrary iteration cap exists.
 
-The agent must orchestrate existing capabilities without replacing deterministic scoring, claim validation, evidence provenance, or recommendation rules.
+`REJECTED` terminates fail-closed before scoring and persistence. `HUMAN_REVIEW_REQUIRED` creates one typed review request per affected requirement without blocking processing of other requirements and produces `COMPLETED_WITH_REVIEW`. Both deterministic and agentic workflows share `AnalysisFinalizer`, preserving the existing blocker, scoring, and recommendation semantics.
+
+The reusable production composition builds the configured Ollama provider, parser, hybrid retrieval, matching, validation, scoring, finalization, persistence, all eight tools, planner, policy, state machine, and orchestrator without a global tool registry. A local end-to-end entry point is available:
+
+```powershell
+python scripts/run_agent_analysis.py data/jobs/example.txt --profile-id <persisted-profile-id>
+```
+
+It uses the configured local Ollama and PostgreSQL/pgvector services and prints only compact run metadata. Structured `agent.run.*`, `agent.tool.*`, retry, and planner-failure events are complemented by low-cardinality Prometheus run, tool-call, and duration metrics.
+
+The Phase-20 completion smoke test exercised the complete production path with local Ollama and PostgreSQL: 28 requirements, 88 successful tool calls, zero retries, terminal `COMPLETED`, score 58.51, recommendation `CONSIDER`, no human-review requests, and successful analysis persistence. This is an integration result, not an agent-quality claim.
+
+Known Baseline V1 limits:
+
+- no persisted or resumable `AgentState`/`AgentRunContext`
+- no human-review queue or resume after a review decision
+- no Agent API endpoint
+- no controlled-agent quality comparison against the deterministic workflow yet
+- a local end-to-end smoke test verifies integration, not semantic agent quality
 
 ### Phase 21 — Agent Evaluation V1
 
@@ -1546,4 +1559,4 @@ Disabled
 
 This project is actively under development.
 
-The current implementation establishes the core AI application, retrieval/persistence architecture, reproducible Docker Compose runtime, automated GitHub Actions CI, the Phase-17 evaluation baseline, the Phase-18 observability stack, and the completed Phase-19 framework-neutral tool layer. The next engineering block is Phase 20 Controlled Agent Workflow. Product-oriented phases for agent evaluation, application strategy, CV/cover-letter generation, a web UI, and job discovery are prioritized before optional Kubernetes/Terraform work.
+The current implementation establishes the core AI application, retrieval/persistence architecture, reproducible Docker Compose runtime, automated GitHub Actions CI, the Phase-17 evaluation baseline, Phase-18 observability, the Phase-19 framework-neutral tool layer, and Phase-20 Controlled Agent Workflow Baseline V1. The next engineering block is Phase 21 Agent Evaluation V1. Product-oriented phases for application strategy, CV/cover-letter generation, a web UI, and job discovery remain prioritized before optional Kubernetes/Terraform work.

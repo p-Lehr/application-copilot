@@ -1,5 +1,6 @@
 """Public domain model API."""
 
+from application_agent.domain.models.agent_action import AgentActionCandidate
 from application_agent.domain.models.candidate import (
     CandidateProfile,
     ExperienceEvidence,
@@ -17,10 +18,15 @@ from application_agent.domain.models.matching import (
     RequirementMatch,
 )
 from application_agent.domain.models.retrieval import EvidenceCandidate
-from application_agent.domain.models.state import AgentState
+from application_agent.domain.models.state import (
+    AgentState,
+    RequirementProgress,
+    ToolCallRecord,
+)
 from application_agent.domain.models.stored_analysis import StoredAnalysis
 
 __all__ = [
+    "AgentActionCandidate",
     "AgentState",
     "CandidateProfile",
     "ClaimValidation",
@@ -34,7 +40,9 @@ __all__ = [
     "JobRequirement",
     "RecommendationDecision",
     "RequirementMatch",
+    "RequirementProgress",
     "RolePreferences",
     "Skill",
     "StoredAnalysis",
+    "ToolCallRecord",
 ]

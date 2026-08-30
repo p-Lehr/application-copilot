@@ -1,13 +1,17 @@
 """Domain types for the application agent."""
 
 from application_agent.domain.enums import (
+    AgentPhase,
     MatchStatus,
     Recommendation,
     RequirementCategory,
     RequirementObligation,
+    RequirementProgressStatus,
+    ToolCallOutcome,
     VerificationStatus,
 )
 from application_agent.domain.models import (
+    AgentActionCandidate,
     AgentState,
     CandidateProfile,
     ExperienceEvidence,
@@ -16,11 +20,15 @@ from application_agent.domain.models import (
     JobFitReport,
     JobRequirement,
     RequirementMatch,
+    RequirementProgress,
     RolePreferences,
     Skill,
+    ToolCallRecord,
 )
 
 __all__ = [
+    "AgentActionCandidate",
+    "AgentPhase",
     "AgentState",
     "CandidateProfile",
     "ExperienceEvidence",
@@ -33,7 +41,11 @@ __all__ = [
     "RequirementCategory",
     "RequirementMatch",
     "RequirementObligation",
+    "RequirementProgress",
+    "RequirementProgressStatus",
     "RolePreferences",
     "Skill",
+    "ToolCallOutcome",
+    "ToolCallRecord",
     "VerificationStatus",
 ]

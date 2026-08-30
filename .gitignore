@@ -23,6 +23,7 @@ htmlcov/
 .env.example
 .env.local
 .env.*
+REQUIREMENTS.md
 
 # IDE
 .vscode/

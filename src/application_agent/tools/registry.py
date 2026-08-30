@@ -34,6 +34,11 @@ class ToolRegistry:
     def names(self) -> tuple[str, ...]:
         return tuple(self._tools)
 
+    def contains(self, name: str) -> bool:
+        """Return whether a name is inside the explicit registry allowlist."""
+
+        return name in self._tools
+
     def definitions(self) -> tuple[ToolDefinition, ...]:
         return tuple(definition_for(tool) for tool in self._tools.values())
 

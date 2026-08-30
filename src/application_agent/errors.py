@@ -79,6 +79,30 @@ class RejectedClaimError(AnalysisWorkflowError):
     """Raised when deterministic claim validation rejects a match."""
 
 
+class AgentStateTransitionError(AnalysisWorkflowError):
+    """Raised when a requested agent-state change violates workflow rules."""
+
+
+class AgentToolCallNotAllowedError(AnalysisWorkflowError):
+    """Raised when a tool call violates state, repeat, or retry policy."""
+
+
+class AgentToolCallLimitError(AgentToolCallNotAllowedError):
+    """Raised when an agent run has reached its dynamic emergency limit."""
+
+
+class AgentNoAvailableActionError(AnalysisWorkflowError):
+    """Raised when the planner has no Python-authorized action to select."""
+
+
+class AgentPlannerDecisionError(AnalysisWorkflowError):
+    """Raised when a planner decision does not reference the local allowlist."""
+
+
+class AgentOrchestrationError(AnalysisWorkflowError):
+    """Raised when controlled agent artifacts cannot support the selected action."""
+
+
 class PersistenceError(RuntimeError):
     """Base error for controlled persistence failures."""
 

@@ -4,9 +4,11 @@ import pytest
 from pydantic import ValidationError
 
 from application_agent.domain.enums import (
+    AgentPhase,
     Recommendation,
     RequirementCategory,
     RequirementObligation,
+    RequirementProgressStatus,
     VerificationStatus,
 )
 from application_agent.domain.models import (
@@ -18,6 +20,7 @@ from application_agent.domain.models import (
     JobFitReport,
     JobRequirement,
     RequirementMatch,
+    RequirementProgress,
     RolePreferences,
     Skill,
 )
@@ -211,16 +214,21 @@ def test_complete_small_job_fit_report_and_agent_state() -> None:
     )
     state = AgentState(
         job_id=job.job_id,
-        phase="COMPLETED",
+        phase=AgentPhase.COMPLETED,
         parsed_requirements=[requirement],
+        requirement_progress=[
+            RequirementProgress(
+                requirement_id=requirement.requirement_id,
+                status=RequirementProgressStatus.VALIDATED,
+            )
+        ],
         matches=[match],
         unresolved_items=[],
-        tool_call_count=2,
-        repeated_tool_calls={"match_evidence": 1},
         warnings=[],
         final_report=report,
     )
 
     assert report.job == job
     assert state.final_report == report
+    assert state.phase is AgentPhase.COMPLETED
     assert state.matches[0].requirement_id == requirement.requirement_id

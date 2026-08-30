@@ -12,6 +12,9 @@ def test_metrics_exposes_default_registry_without_sensitive_ids(client: TestClie
     assert "application_embedding_requests_total" in response.text
     assert "application_retrieval_requests_total" in response.text
     assert "application_persistence_operations_total" in response.text
+    assert "application_agent_runs_total" in response.text
+    assert "application_agent_tool_calls_total" in response.text
+    assert "application_agent_run_duration_seconds" in response.text
     assert "must-not-be-exposed" not in response.text
     for forbidden_label in (
         "request_id=",

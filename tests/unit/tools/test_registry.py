@@ -13,6 +13,8 @@ def test_register_get_list_and_schema_metadata() -> None:
     registry.register(tool)
 
     assert registry.get("calculate_fit_score") is tool
+    assert registry.contains("calculate_fit_score")
+    assert not registry.contains("unknown")
     assert registry.names() == ("calculate_fit_score",)
     definition = registry.definitions()[0]
     assert definition.name == tool.name

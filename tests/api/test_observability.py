@@ -59,7 +59,9 @@ def test_structured_request_events_have_required_fields(
 
 
 def test_sensitive_request_content_is_not_logged(
-    client: TestClient, caplog: pytest.LogCaptureFixture
+    client: TestClient,
+    caplog: pytest.LogCaptureFixture,
+    isolated_analysis_dependencies: None,
 ) -> None:
     secret_job_text = "TOP-SECRET candidate job body"
     with caplog.at_level("INFO"):

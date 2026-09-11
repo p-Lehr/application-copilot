@@ -1225,9 +1225,21 @@ Completed areas include:
 - `SaveAnalysisUseCase` shared by the existing persistence workflow and `save_analysis` tool
 - typed `HumanReviewRequest` without premature review-queue or agent-state coupling
 
-Phases 17 through 20 are complete. The system now combines the frozen evaluation baseline, local observability, the allowlisted tool layer, and Controlled Agent Workflow Baseline V1. Phase 21 Agent Evaluation V1 is the next engineering block.
+Phases 17 through 21 are complete. The system now combines the frozen evaluation baseline, local observability, the allowlisted tool layer, Controlled Agent Workflow Baseline V1, and the six-case Agent Evaluation V1 development comparison. Phase 22 Application Strategy & Report Generation is the next engineering block.
 
-Latest local validation after Phase 20:
+Latest local validation after Phase 21:
+
+```text
+ruff format .:              passed (238 files unchanged)
+ruff check .:               passed
+mypy src tests scripts:     passed (233 files)
+pytest -v:                 576 passed, 20 skipped, 1 warning
+git diff --check:           passed
+```
+
+The 20 PostgreSQL integration tests were skipped because `TEST_DATABASE_URL` was not set. The warning is the existing Starlette/httpx deprecation. Real PostgreSQL/pgvector retrieval was exercised by the paired evaluation; this does not replace the skipped integration tests. The evaluation report and `REQUIREMENTS.md` are local artifacts covered by the repository's existing ignore rules.
+
+Historical local validation after Phase 20:
 
 ```text
 ruff format/check .:        passed
@@ -1319,26 +1331,27 @@ Known Baseline V1 limits:
 - no persisted or resumable `AgentState`/`AgentRunContext`
 - no human-review queue or resume after a review decision
 - no Agent API endpoint
-- no controlled-agent quality comparison against the deterministic workflow yet
+- Phase 21 adds a six-case development comparison against the deterministic workflow; no holdout/generalization claim
 - a local end-to-end smoke test verifies integration, not semantic agent quality
 
 ### Phase 21 — Agent Evaluation V1
 
-Evaluate whether the controlled agent adds measurable value over the existing deterministic workflow.
+Completed on 2026-09-11 as a fixed six-case **development comparison**, with one deterministic and one agent run for each of `eval_job_001`, `eval_job_003`, `eval_job_005`, `eval_job_011`, `eval_job_018`, and `eval_job_021`. This is not a new holdout and supports no generalization or agent-superiority claims.
 
-Planned metrics include:
+The runner uses current case texts, identical profile content and model settings, and one read-only PostgreSQL/pgvector snapshot. The agent executes the real `SaveAnalysisUseCase` with evaluation-only in-memory repositories. Workflow-level atomic checkpoints preserve completed attempts, including failures, and reject incompatible resume fingerprints. Production workflow, prompt, retrieval, scoring, and guardrail behavior was not changed.
 
-- successful completion rate
-- tool-selection correctness
-- tool-input validation failures
-- average and maximum tool-call count
-- repeated/invalid tool calls
-- loop-limit violations
-- human-review correctness
-- rejected-claim guardrail violations
-- runtime and model-call count
+Measured results:
 
-A new unseen holdout set should be used for final agent-quality claims.
+- 6/6 complete agent runs, all `COMPLETED`; zero technical failures, tool retries, planner errors, policy rejections, tool-validation failures, loop-limit events, or rejected-claim guardrail violations.
+- No `REJECTED` or human-review events occurred. These exceptional paths remain covered by targeted unit tests; the real run does not demonstrate their activation or establish a general safety guarantee.
+- 6/6 comparable pairs and identical recommendations; mean absolute score difference 0.6467 points, maximum 1.35 points.
+- Agent tool calls: 672 total, 112 mean, 208 maximum. All were successful.
+- Mean runtime: deterministic 524.08 s, agent 968.20 s; agent overhead +444.12 s (+84.74%, ratio of mean runtimes).
+- Mean logical LLM calls: deterministic 40.67, agent 152.67. The agent adds 112 planner calls per case on average; analysis LLM and embedding counts match per case. Mean embedding calls: 36 for both workflows. No HTTP-retry metric is included.
+
+The agent is technically stable and sufficiently close to the deterministic reference on this selection, but adds substantial orchestration cost without demonstrated semantic benefit. No further agent optimization is required before Phase 22; this conclusion does not establish interactive latency suitability or justify replacing the deterministic reference workflow. Fixed execution order, possible loading/cache effects, and one run per workflow limit performance interpretation.
+
+[Raw paired results](data/evaluations/agent/agent_evaluation_v1_development_20260911.json), [measured aggregates](data/evaluations/agent/agent_evaluation_v1_development_20260911_summary.json), and the [full per-case report and Phase-21 decision](data/evaluations/agent/agent_evaluation_v1_development_20260911_report.md) document the actual run.
 
 ### Phase 22 — Application Strategy and Report Generation
 
@@ -1559,4 +1572,4 @@ Disabled
 
 This project is actively under development.
 
-The current implementation establishes the core AI application, retrieval/persistence architecture, reproducible Docker Compose runtime, automated GitHub Actions CI, the Phase-17 evaluation baseline, Phase-18 observability, the Phase-19 framework-neutral tool layer, and Phase-20 Controlled Agent Workflow Baseline V1. The next engineering block is Phase 21 Agent Evaluation V1. Product-oriented phases for application strategy, CV/cover-letter generation, a web UI, and job discovery remain prioritized before optional Kubernetes/Terraform work.
+The current implementation establishes the core AI application, retrieval/persistence architecture, reproducible Docker Compose runtime, automated GitHub Actions CI, the Phase-17 evaluation baseline, Phase-18 observability, the Phase-19 framework-neutral tool layer, Phase-20 Controlled Agent Workflow Baseline V1, and the completed Phase-21 development evaluation. The next engineering block is Phase 22 Application Strategy & Report Generation. Product-oriented phases for application strategy, CV/cover-letter generation, a web UI, and job discovery remain prioritized before optional Kubernetes/Terraform work.
